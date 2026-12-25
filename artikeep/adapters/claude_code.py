@@ -77,14 +77,14 @@ def _continue_restored(store: Store, m: dict, url, sources) -> str | None:
                 continue
             try:
                 info = json.loads(mark.read_text(encoding="utf-8"))
-                old = m["items"].get(info["key"])
-                if old is None or old.get("dir") != info["dir"]:
+                # Another restored copy may already have moved this item to a new URL.
+                key, old = store.find(m, info["dir"])
+                if key != info["key"] and info["key"] not in old.get("former_urls", []):
                     return None
             except Exception:
                 return None
-            m["items"][url] = m["items"].pop(info["key"])
-            if info["key"] != url:
-                old.setdefault("former_urls", []).append(info["key"])
+            m["items"][url] = m["items"].pop(key)
+            old["former_urls"] = [u for u in old.get("former_urls", []) if u != url] + [key]
             old.pop("deleted", None)
             return "republished from v%d" % info["version"]
     return None

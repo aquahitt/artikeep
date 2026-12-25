@@ -10,6 +10,7 @@ import html
 import json
 import re
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from artikeep.store import Store, agent_of
@@ -134,17 +135,22 @@ def search(store: Store, q: str, *, scope: str | None = None, agent: str | None 
     hits = []
     if q.strip():
         db, fts = _connect(store)
-        if fts and _fts_query(q):
-            rows = db.execute(
-                "select key, snippet(docs, 3, '[', ']', ' … ', 12) from docs where docs match ? order by bm25(docs, 0, 10, 4, 1) limit 500",
-                (_fts_query(q),),
-            ).fetchall()
-        else:
-            like = "%" + q.lower() + "%"
-            rows = [(k, (b or "")[:160]) for k, t, d, b in db.execute("select key, title, description, body from docs")
-                    if like.strip("%") in ((t or "") + " " + (d or "") + " " + (b or "")).lower()]
-        db.close()
-        hits = [(k, snip) for k, snip in rows if keep(k)]
+        with closing(db):
+            query = _fts_query(q) if fts else ""
+            if query:
+                rows = db.execute(
+                    "select key, snippet(docs, 3, '[', ']', ' … ', 12) from docs "
+                    "where docs match ? order by bm25(docs, 0, 10, 4, 1)", (query,))
+            else:
+                needle = q.lower().strip("%")
+                rows = ((k, (b or "")[:160]) for k, t, d, b in db.execute("select key, title, description, body from docs")
+                        if needle in ((t or "") + " " + (d or "") + " " + (b or "")).lower())
+            # Higher-ranked matches may all belong to other projects.
+            for key, snippet in rows:
+                if keep(key):
+                    hits.append((key, snippet))
+                    if len(hits) == limit:
+                        break
     else:
         keys = sorted((k for k in m["items"] if keep(k)), key=lambda k: m["items"][k].get("updated") or "", reverse=True)
         hits = [(k, "") for k in keys]

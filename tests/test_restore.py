@@ -1,7 +1,9 @@
 import json
 import subprocess
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 from tests.helpers import ENTRY, TempArchive
 
@@ -37,10 +39,78 @@ class RestoreTest(TempArchive):
         with self.assertRaises(ValueError):
             self.store.restore_files(key, entry, 9)
 
+    def test_repeat_preserves_edits_and_marker(self):
+        e = self.made_page()
+        first = Path(self.store.restore_files(OLD, e, 1)["folder"])
+        original = (first / "index.html").read_bytes()
+        (first / "index.html").write_text("edited")
+        (first / "notes.txt").write_text("keep")
+        second = Path(self.store.restore_files(OLD, e, 1)["folder"])
+        self.assertEqual((first / "index.html").read_text(), "edited")
+        self.assertEqual((first / "notes.txt").read_text(), "keep")
+        self.assertEqual((second / "index.html").read_bytes(), original)
+        self.assertFalse((second / "notes.txt").exists())
+        for folder in (first, second):
+            marker = json.loads((folder / ".artikeep-restore.json").read_text())
+            self.assertEqual(marker, {"key": OLD, "dir": e["dir"], "version": 1})
+        self.assertEqual(self.manifest()["items"][OLD], e)
+        self.assertIn("v2", (self.store.item_dir(e) / "index.html").read_text())
+
+    def test_concurrent_restores_are_independent(self):
+        e = self.made_page()
+        ready = Barrier(2)
+
+        def restore():
+            ready.wait(timeout=5)
+            return Path(self.store.restore_files(OLD, e, 1)["folder"])
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(restore) for _ in range(2)]
+            folders = [job.result() for job in jobs]
+        self.assertNotEqual(*folders)
+        for folder in folders:
+            self.assertIn("v1", (folder / "index.html").read_text())
+            self.assertTrue((folder / ".artikeep-restore.json").is_file())
+
+    def test_both_copies_continue_the_same_item_after_url_change(self):
+        e = self.made_page()
+        self.store.settings["continue_republished"] = False
+        first, second = [self.store.restore_files(OLD, e, 1) for _ in range(2)]
+        third = NEW + "-third"
+        for info, url in ((first, NEW), (second, third)):
+            page = Path(info["folder"]) / "index.html"
+            page.write_text("<p>%s</p>" % url)
+            self.assertEqual(self.publish(page, url), "ok")
+            items = self.manifest()["items"]
+            self.assertEqual(list(items), [url])
+            self.assertEqual(items[url]["dir"], e["dir"])
+            self.assertEqual(items[url]["versions"][-1]["label"], "republished from v1")
+        self.assertEqual(items[third]["former_urls"], [OLD, NEW])
+
+    def test_default_paths_and_temporary_notice(self):
+        from artikeep.mcp_server import Server
+        e = self.made_page()
+        cli = subprocess.check_output(["python3", str(ENTRY), "restore", e["dir"]], text=True)
+        folder = Path(cli.splitlines()[0].split(" -> ", 1)[1])
+        self.assertTrue((folder / "index.html").is_file())
+        self.assertIn("temporary", cli.lower())
+        srv = Server(self.store, scope="all", allow_save=False)
+        out = srv.call("restore_artifact", {"id": OLD})
+        result = json.loads(out.split("\n", 1)[1])
+        other = Path(result["folder"])
+        self.assertNotEqual(folder, other)
+        self.assertTrue((other / "index.html").is_file())
+        self.assertIn(str(other / "index.html"), result["publish"])
+        self.assertIn("temporary", out.lower())
+
     def test_destination_must_be_new_or_empty(self):
         e = self.made_page()
         key, entry = self.store.find(self.store.load(), e["dir"])
         busy = self.work / "busy"
+        empty = self.work / "empty"
+        empty.mkdir()
+        self.store.restore_files(key, entry, None, empty)
+        self.assertTrue((empty / "index.html").is_file())
         busy.mkdir()
         (busy / "mine.txt").write_text("keep")
         with self.assertRaises(ValueError):

@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 from pathlib import Path
@@ -300,7 +301,7 @@ class Store:
     def restore_files(self, key: str, e: dict, n: int | None = None, dest=None) -> dict:
         """Copy the files of version n (default the newest) into a folder an agent can publish from.
 
-        The folder is `dest`, which must be new or empty, or .cache/restore/<item>-v<n>. A marker file
+        The folder is `dest`, which must be new or empty, or a fresh folder in .cache/restore/. A marker file
         in it remembers the item, so publishing these files again continues the same item (the
         publish hook reads it). Returns what the caller needs to publish them."""
         versions = e.get("versions") or []
@@ -315,13 +316,15 @@ class Store:
         files = self.version_files(src)
         if not files:
             raise ValueError("item %s has no files to restore" % e["dir"])
+        temporary = not dest
         if dest:
             dest = Path(dest).expanduser().resolve()
             if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
                 raise ValueError("%s exists and is not empty: name a new folder" % dest)
         else:
-            dest = self.cache / "restore" / ("%s-v%d" % (e["dir"], n))
-            shutil.rmtree(dest, ignore_errors=True)
+            root = self.cache / "restore"
+            root.mkdir(parents=True, exist_ok=True)
+            dest = Path(tempfile.mkdtemp(prefix="%s-v%d-" % (e["dir"], n), dir=root))
         for rel, data in files.items():
             write_bytes(dest / rel, data)
         (dest / RESTORE_MARK).write_text(json.dumps({"key": key, "dir": e["dir"], "version": n}), encoding="utf-8")
@@ -337,6 +340,8 @@ class Store:
             page = "index.html" if "index.html" in files else (out["main"] if out["main"] in files else names[0])
             out["publish"] = "Publish with the Artifact tool: file_path=%s (the page's own files sit beside it)." % (dest / page)
         out["publish"] += " It becomes a new artifact under the current account, and artikeep adds it as a new version of this item."
+        if temporary:
+            out["publish"] += " This copy is in a temporary cache directory. Keep lasting edits elsewhere."
         if e.get("url"):
             out["was_published_at"] = e["url"]
         return out
