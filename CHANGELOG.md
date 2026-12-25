@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.2 — 2026-12-26
+
+### Fixed
+
+- Each default `artikeep restore` or MCP `restore_artifact` now creates a separate temporary
+  folder. Restoring the same version again preserves local edits, and publishing either copy
+  continues the original item even after its link changes. Use `--to` for a lasting copy (#44).
+- Filtered search now counts only matching items towards the result limit. A project, agent,
+  type or collection can return results even when more than 500 higher-ranked matches fall
+  outside the filter (#45).
+
 ## 0.6.1 — 2026-11-20
 
 ### Fixed
