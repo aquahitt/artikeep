@@ -151,7 +151,7 @@ def gallery_data(store: Store, m: dict) -> dict:
             "request": v.get("request") or "", "session": v.get("session") or "",
             "mark": v.get("mark") or "", "thumb": (d / v["dir"] / "_thumb.jpg").exists(),
             "sum": version_summary(d, v, typ, vs[i - 1] if i else None), "diff": v.get("diff"),
-            "main": main_file(d / v["dir"], e),
+            "main": main_file(d / v["dir"], v if v.get("main") else e),
         } for i, v in enumerate(vs)]
         main = main_file(d, e)
         items.append({

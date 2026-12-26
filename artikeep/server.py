@@ -188,7 +188,15 @@ def app_handler(app: App):
             if not self.guard():
                 return
             url = urllib.parse.urlsplit(self.path)
-            q = urllib.parse.parse_qs(url.query)
+            q = urllib.parse.parse_qs(url.query, keep_blank_values=True)
+            version = None
+            if url.path.startswith(("/api/verify/", "/api/export/")) and "version" in q:
+                try:
+                    raw_version, = q["version"]
+                    version = int(raw_version)
+                except ValueError:
+                    self.json({"error": "Select one version number."}, 400)
+                    return
             try:
                 if url.path in ("/", "/index.html"):
                     self.send(200, app.page(), "text/html; charset=utf-8",
@@ -197,6 +205,14 @@ def app_handler(app: App):
                     self.json({"sig": app.signature()})
                 elif url.path == "/api/data":
                     self.json(app.data())
+                elif url.path.startswith("/api/verify/"):
+                    from artikeep.verify import verify
+                    try:
+                        folder = urllib.parse.unquote(url.path[len("/api/verify/"):])
+                        _, entry = app.store.find(app.store.load(), folder)
+                        self.json(verify(app.store, entry, version))
+                    except (KeyError, ValueError):
+                        self.json({"error": "Select an existing item and version."}, 400)
                 elif url.path == "/api/search":
                     history = q.get("history") == ["1"]
                     hits = search.search(app.store, (q.get("q") or [""])[0], history=history,
@@ -207,7 +223,8 @@ def app_handler(app: App):
                     from artikeep import export
                     folder = urllib.parse.unquote(url.path.strip("/").split("/")[2])
                     name, data, notes = export.build(app.store, folder, (q.get("format") or ["html"])[0],
-                                                     int(q["version"][0]) if q.get("version") else None)
+                                                     version,
+                                                     sharing=q.get("sharing") == ["1"])
                     ctype = {"html": "text/html; charset=utf-8", "zip": "application/zip", "pdf": "application/pdf"}[name.rsplit(".", 1)[1]]
                     self.send(200, data, ctype, {"Content-Disposition": 'attachment; filename="%s"' % name.encode("ascii", "replace").decode().replace('"', ""),
                                                  "X-Artikeep-Export-Name": urllib.parse.quote(name), "X-Artikeep-Notes": urllib.parse.quote("; ".join(notes))})

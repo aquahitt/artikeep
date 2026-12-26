@@ -127,15 +127,17 @@ class Inliner:
 
 
 def _source(store: Store, e: dict, n: int | None):
-    """(folder, version number) holding the files to export."""
+    """Folder, version number and validated source bytes for explicit selections."""
     item = store.item_dir(e)
     versions = e.get("versions") or []
-    if not versions or n is None or n == versions[-1]["n"]:
-        return item, (versions[-1]["n"] if versions else 0)
-    v = next((v for v in versions if v["n"] == n), None)
-    if not v:
-        raise ExportError("versions are numbered 1..%d" % len(versions))
-    return item / v["dir"], n
+    if n is None:
+        return item, (versions[-1]["n"] if versions else 0), None
+    from artikeep.verify import selected
+    try:
+        src, files, _ = selected(store, e, n)
+    except ValueError as exc:
+        raise ExportError(str(exc)) from exc
+    return src, n, files
 
 
 def _stem(e: dict, n: int, latest: bool) -> str:
@@ -144,7 +146,7 @@ def _stem(e: dict, n: int, latest: bool) -> str:
 
 def export_html(store: Store, e: dict, n: int | None = None) -> tuple:
     """(html bytes, notes). Raises ExportError for an item that is not a page."""
-    src, _ = _source(store, e, n)
+    src, _, _ = _source(store, e, n)
     with tempfile.TemporaryDirectory(prefix="artikeep-export-") as tmp:
         work = Path(tmp) / "item"
         shutil.copytree(src, work, ignore=shutil.ignore_patterns("versions", "server", *(VERSION_SKIP_FILES - {"index.offline.html"})))
@@ -154,7 +156,7 @@ def export_html(store: Store, e: dict, n: int | None = None) -> tuple:
             make_canvas_viewer(work)  # the current template, which can carry its boards
         page = work / "index.html"
         if not page.exists():
-            main = e.get("main")
+            main = (e["versions"][n - 1].get("main") if n else None) or e.get("main")
             page = work / main if main and (work / main).exists() else page
         if not page.exists() or page.suffix.lower() not in PAGE_EXT:
             raise ExportError("%s has no page to turn into one file; use --format zip" % e["dir"])
@@ -192,28 +194,44 @@ def export_html(store: Store, e: dict, n: int | None = None) -> tuple:
         return text.encode("utf-8"), notes
 
 
-def export_zip(store: Store, e: dict, n: int | None = None) -> tuple:
-    src, num = _source(store, e, n)
+def export_zip(store: Store, e: dict, n: int | None = None, *, sharing=False) -> tuple:
+    src, num, sources = _source(store, e, n)
     versions = e.get("versions") or []
     v = next((v for v in versions if v["n"] == num), {})
     readme = "\n".join(filter(None, [
         e.get("title") or e["dir"], "",
         "Source:   %s" % (e.get("agent") or "claude-code"),
         "Original: %s" % (e.get("url") or e.get("origin") or "-"),
-        "Version:  %s of %d, saved %s" % (num, len(versions), v.get("at", e.get("updated", "?"))) if versions else None,
+        "Working files (may differ from the latest saved revision)" if n is None else
+        "Version:  %s of %d, saved %s" % (num, len(versions), v.get("at", e.get("updated", "?"))),
         ("Request:  %s" % v["request"]) if v.get("request") else None,
         "Exported: %s by artikeep" % now_iso()[:19], "",
         "Open index.html in a browser (or the main file of the item)."]))
     import io
     buf = io.BytesIO()
     stem = _stem(e, num, src == store.item_dir(e))
+    if sharing:
+        stem = "artifact" if n is None else "artifact-v%d" % n
+        readme = "Working files" if n is None else "Saved version %d" % n
+        readme += "\nOpen the main file. Original files may contain their own metadata."
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(src.rglob("*")):
-            rel = f.relative_to(src)
-            if not f.is_file() or rel.parts[0] in ("versions", "server") or f.name in ("_thumb.jpg", ".artikeep-restore.json"):
-                continue
-            z.write(f, "%s/%s" % (stem, rel))
-        z.writestr("%s/README.txt" % stem, readme + "\n")
+        if sharing:
+            # Generated viewers may embed origin URLs. Include only source bytes.
+            if sources is None:
+                sources = store.version_files(src)
+            for path, data in sorted(sources.items()):
+                if path != ".artikeep-restore.json":
+                    z.writestr("%s/%s" % (stem, path), data)
+        else:
+            for f in sorted(src.rglob("*")):
+                rel = f.relative_to(src)
+                if not f.is_file() or rel.parts[0] in ("versions", "server", ".cache") or f.name in ("_thumb.jpg", ".artikeep-restore.json"):
+                    continue
+                z.write(f, "%s/%s" % (stem, rel))
+        name = "README.txt"
+        while (src / name).exists():
+            name = "artikeep-" + name
+        z.writestr("%s/%s" % (stem, name), readme + "\n")
     return buf.getvalue(), []
 
 
@@ -245,7 +263,7 @@ def export_pdf(store: Store, e: dict, n: int | None = None) -> tuple:
         return out.read_bytes(), notes
 
 
-def build(store: Store, folder: str, fmt: str = "html", n: int | None = None) -> tuple:
+def build(store: Store, folder: str, fmt: str = "html", n: int | None = None, *, sharing=False) -> tuple:
     """(file name, bytes, notes) for item `folder`."""
     if fmt not in FORMATS:
         raise ExportError("format must be one of %s" % ", ".join(FORMATS))
@@ -253,7 +271,11 @@ def build(store: Store, folder: str, fmt: str = "html", n: int | None = None) ->
         _, e = store.find(store.load(), folder)
     except KeyError:
         raise ExportError("no item %s" % folder)
+    if sharing:
+        if fmt != "zip":
+            raise ExportError("--sharing requires --format zip")
+        data, notes = export_zip(store, e, n, sharing=True)
+        return ("artifact.zip" if n is None else "artifact-v%d.zip" % n), data, notes
     data, notes = {"html": export_html, "zip": export_zip, "pdf": export_pdf}[fmt](store, e, n)
-    _, num = _source(store, e, n)
-    latest = not e.get("versions") or num == e["versions"][-1]["n"]
-    return "%s.%s" % (_stem(e, num, latest), fmt), data, notes
+    latest = n is None or n == e["versions"][-1]["n"]
+    return "%s.%s" % (_stem(e, n, latest), fmt), data, notes

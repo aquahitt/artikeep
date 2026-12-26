@@ -37,6 +37,45 @@ class McpTest(TempArchive):
     def text(self, reply):
         return reply["result"]["content"][0]["text"]
 
+    def test_verify_workflow(self):
+        e = self.manifest()["items"]["in"]
+        q = self.session(self.tool("search_artifacts", query="Кухня", history=True))
+        hit, = json.loads(self.text(q[1]).split("\n", 1)[1])
+        args = dict(id=hit["id"], version=1)
+        before = self.store.manifest_path.read_bytes()
+        schema, check, read = self.session(("tools/list", {}), self.tool("verify_artifact", **args),
+                                           self.tool("read_artifact", raw=True, **args))[1:]
+        self.assertIn("verify_artifact", [t["name"] for t in schema["result"]["tools"]])
+        self.assertEqual(check["result"]["structuredContent"]["status"], "verified")
+        self.assertIn("Планировка", self.text(read))
+        self.assertFalse((self.store.cache / "restore").exists())
+        self.assertEqual(self.store.manifest_path.read_bytes(), before)
+        m = self.manifest()
+        v = m["items"]["in"]["versions"][0]
+        v.pop("sources")
+        v.pop("main", None)
+        self.store.save(m)
+        self.assertEqual(self.session(self.tool("verify_artifact", **args))[1]["result"]["structuredContent"]["status"], "unknown")
+        (self.store.item_dir(e) / v["dir"] / "index.html").unlink()
+        check, restore = self.session(self.tool("verify_artifact", **args), self.tool("restore_artifact", **args))[1:]
+        self.assertEqual(check["result"]["structuredContent"]["missing"], ["index.html"])
+        self.assertTrue(restore["result"]["isError"])
+
+    def test_verify_private_merge(self):
+        from artikeep import merge, mcp_server
+        from unittest.mock import patch
+        e, _ = self.store.save_item("https://old.invalid/private", {"private.md": b"secret"},
+                                    project="/elsewhere", agent="codex", title="Confidential")
+        dst = self.manifest()["items"]["out"]["dir"]
+        merge.run(self.store, [dst, e["dir"]])
+        server = mcp_server.Server(self.store, "project", False)
+        server.scope = str(self.repo)
+        with patch.object(self.store, "version_files", side_effect=AssertionError) as read:
+            for ident in (dst, "https://old.invalid/private", "absent"):
+                with self.assertRaisesRegex(ValueError, "^Item unavailable in this scope$"):
+                    server.call("verify_artifact", {"id": ident, "version": 1})
+            read.assert_not_called()
+
     def test_history_round_trip(self):
         from pathlib import Path
         for body, request in (("Pickup old", "Purple"), ("Delivery", "New")):

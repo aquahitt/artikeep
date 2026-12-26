@@ -38,9 +38,12 @@ def check(browser, fixture, lang):
         page.locator(".history-match a").click()
     expect(opened.value.locator("body")).to_contain_text("pickup")
     opened.value.close()
+    page.locator("[data-version-copy]").click()
+    expect(page.locator("#dlg")).to_contain_text("Для передачи" if lang == "ru" else "For sharing")
     with page.expect_download() as download:
-        page.locator("[data-version-copy]").click()
+        page.locator('#dlg [value="ok"]').click()
     with zipfile.ZipFile(download.value.path()) as z:
+        assert b"purple" not in b"".join(z.read(n) for n in z.namelist())
         assert b"pickup" in z.read(next(f for f in z.namelist() if f.endswith("/index.html")))
     page.locator("[data-version-compare]").click()
     expect(page.locator("#cmp iframe").first).to_have_attribute("src", re.compile("versions/001-"))

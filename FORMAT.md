@@ -83,3 +83,14 @@ Viewers start with the comment `<!-- artikeep canvas viewer -->` or
 `<!-- artikeep doc viewer -->` and are rebuilt when their sources change; they are not
 part of versions. Any HTML file written by artikeep gets `<meta charset="utf-8">` if it
 lacks one.
+
+## Revision evidence (0.9.0)
+
+When known, `main` records the main source for that revision even after a later rename.
+Each new version carries `sources`, keyed by relative source path. Each value records
+`size` in bytes and `sha256` as lowercase hex at capture time. The exclusions used by
+`Store.version_files` apply, including generated viewers, thumbnails and the top-level
+`.cache/`. No checksum is backfilled. Merging carries this evidence unchanged through
+renumbering. For versions without it, a merge preserves the previously inferred paths
+in `legacy_paths` before recalculating `changed`. These paths can only prove omissions.
+The catalog version remains 1. The manifest is trusted, not signed.

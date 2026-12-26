@@ -14,6 +14,7 @@
   artikeep collection list|show|add|remove|delete|rename   group related items
   artikeep secrets                      what the secret check holds back from the push
   artikeep allow ITEM [--rule R]        mark what it found in ITEM as fine
+  artikeep verify ID --version N [--json]  check a saved revision
   artikeep export ID [--version N] [--format html|zip|pdf] [-o FILE]  one file to send
   artikeep restore ID [--version N] [--to DIR]  copy an item's files out to publish them again
   artikeep import chatgpt|claude-ai EXPORT   import canvases / artifacts from a data export
@@ -180,15 +181,22 @@ def _main(argv=None) -> int:
     p.add_argument("item", help="the item folder name (see `artikeep secrets`)")
     p.add_argument("--rule", help="only findings of this kind, e.g. 'AWS access key'")
 
+    p = sub.add_parser("verify", help="check one archived revision against its saved sources")
+    p.add_argument("id")
+    p.add_argument("--version", required=True, type=int)
+    p.add_argument("--json", action="store_true")
+
     p = sub.add_parser("export", help="one item as a file to send: html (self-contained), zip or pdf")
     p.add_argument("id", help="the item folder name (the id `search` and the gallery show)")
-    p.add_argument("--version", type=int, help="version number; default the newest")
+    p.add_argument("--version", type=int, help="version number; default the working files")
+    p.add_argument("--sharing", action="store_true", help="omit provenance from generated ZIP metadata")
     p.add_argument("--format", choices=["html", "zip", "pdf"], default="html")
     p.add_argument("-o", "--output", help="file to write (default: ./<id>.<format>)")
 
     p = sub.add_parser("restore", help="copy an item's files out so an agent can publish them again")
     p.add_argument("id", help="the item folder name (the id `search` and the gallery show)")
     p.add_argument("--version", type=int, help="version number; default the newest")
+    p.add_argument("--partial", action="store_true", help="allow a new copy with missing files listed")
     p.add_argument("--to", help="a new or empty folder to write into")
 
     p = sub.add_parser("import", help="import a chat data export")
@@ -419,11 +427,25 @@ def _main(argv=None) -> int:
             print("  " + secretscan.describe(f))
         store.kick()
         return 0
+    if a.cmd == "verify":
+        from artikeep.verify import describe, verify
+        try:
+            _, entry = store.find(store.load(), a.id)
+            report = verify(store, entry, a.version)
+        except (KeyError, ValueError, ManifestError) as exc:
+            message = "no such item" if isinstance(exc, KeyError) else str(exc)
+            if a.json:
+                print(json.dumps({"id": a.id, "version": a.version, "error": message}))
+            else:
+                print("verify: " + message, file=sys.stderr)
+            return 2
+        print(json.dumps(report, ensure_ascii=False) if a.json else describe(report))
+        return {"verified": 0, "problem": 1, "unknown": 3}[report["status"]]
     if a.cmd == "export":
         from pathlib import Path
         from artikeep import export
         try:
-            name, data, notes = export.build(store, a.id, a.format, a.version)
+            name, data, notes = export.build(store, a.id, a.format, a.version, sharing=a.sharing)
         except export.ExportError as ex:
             print("export: %s" % ex, file=sys.stderr)
             return 1
@@ -442,7 +464,7 @@ def _main(argv=None) -> int:
         try:
             m = store.load()
             key, e = store.find(m, a.id)
-            info = store.restore_files(key, e, a.version, a.to)
+            info = store.restore_files(key, e, a.version, a.to, partial=a.partial)
         except (KeyError, ValueError) as ex:
             print("restore: %s" % (ex.args[0] if isinstance(ex, ValueError) else "no item %s" % a.id), file=sys.stderr)
             return 1

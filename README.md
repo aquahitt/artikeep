@@ -276,7 +276,6 @@ ten 4 KiB Markdown revisions per item, OS caches left intact). Larger files may 
 
 In `artikeep serve`, select **All versions** above the results or **Search all versions**
 in the empty state. Open a revision, compare it with the latest or choose **Get ZIP**.
-The download includes the selected files and an export README with the saved request, if present.
 Only **Make vN current** changes the archive, after confirmation. Static galleries keep their
 existing search and do not embed a full history index.
 
@@ -333,6 +332,43 @@ Tailwind, recharts, lucide-react, lodash, d3, mathjs, PapaParse, SheetJS, three,
 Chart.js, and stand-ins for shadcn/ui), makes offline copies with CDN scripts and fonts
 vendored, updates the search index (SQLite FTS5) and the gallery, then commits and pushes.
 The on-disk layout is specified in [FORMAT.md](https://github.com/aquahitt/artikeep/blob/main/FORMAT.md); any tool can write into it.
+
+## Check a saved revision
+
+Run `artikeep verify ID --version 2` or add `--json`. Exit codes are 0 (verified),
+1 (problem), 2 (invalid selection or catalog), 3 (unknown, no original checksums).
+The check compares local source paths, sizes and SHA-256 against the manifest.
+Older change lists can reveal missing files but cannot prove unchanged bytes.
+Working edits are compared separately with the latest snapshot. No pages are run,
+no external links are checked and the manifest itself is trusted.
+
+An explicit `--version N` or MCP `version` always selects the saved snapshot,
+including the latest. Without a number, export and `read_artifact` use working
+files. Restore and `restore_artifact` copy the latest snapshot (working files
+if there is no history). Known damage blocks numbered reads and exports.
+For missing files only, `artikeep restore ID --version 2 --partial --to NEW_DIR`
+extracts the remaining sources and lists omissions on screen and in
+`.artikeep-restore.json`. It never replaces working files.
+
+With MCP, take an ID and revision from `search_artifacts` with `history: true`.
+Call `verify_artifact` with `{"id":"ITEM","version":2}`. Check `status`, `missing`,
+`changed` and `limitations` in the JSON result before passing the same arguments to
+`read_artifact` or `restore_artifact`. Verification uses the same project scope and
+returns both text and structured content.
+
+In `artikeep serve`, choose **Check files** beside a revision. Compare the saved
+ZIP with the separate working download or check an adjacent revision if files
+are missing. Only **Make current** replaces files, after confirmation.
+Open the live app for a fresh check. The static page does not verify files.
+
+### Sending a ZIP
+
+**For sharing** (gallery default) packages unchanged sources and a short README.
+Generated viewers, requests, session IDs, original paths and URLs are omitted from
+artikeep metadata. File names and contents can still reveal personal information.
+**With context** includes the original location and saved request when available.
+The CLI defaults to context. Use `artikeep export ID --version 2 --format zip --sharing`
+to share. Neither mode adds gallery link history.
 
 ## Recovering an archive
 
