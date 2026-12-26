@@ -174,10 +174,15 @@ first and current versions, `Esc` close, `?` all shortcuts.
 port; `--port` changes both). On top of the file version it searches the full text of every
 item and highlights the match, updates by itself when an agent saves something, lets you
 rename and describe an item, make an old version current (as a new version: nothing is
-overwritten), delete an item (it stays in the archive's git history), show it in Finder, and
+overwritten), delete an item, show it in Finder, and
 add files or chat exports by dropping them on the page. Pages that load their own files with
 `fetch()` or ES modules, which browsers refuse over `file://`, work here. In Chrome, "Install
 as app" gives it its own window and dock icon.
+
+Deleting an item removes it from the gallery and all collections. The archive will lose
+the current files and all versions. Without Git or a commit, there may be no recoverable
+copy. Git history can only contain changes that were committed. Processing the source
+again may recreate the item if the source is still available.
 
 When capturing fails, artikeep also says so on the desktop (macOS notification, or
 `notify-send` on Linux), at most once an hour per kind of failure; `"notify": false` turns it off.
@@ -328,6 +333,20 @@ Tailwind, recharts, lucide-react, lodash, d3, mathjs, PapaParse, SheetJS, three,
 Chart.js, and stand-ins for shadcn/ui), makes offline copies with CDN scripts and fonts
 vendored, updates the search index (SQLite FTS5) and the gallery, then commits and pushes.
 The on-disk layout is specified in [FORMAT.md](https://github.com/aquahitt/artikeep/blob/main/FORMAT.md); any tool can write into it.
+
+## Recovering an archive
+
+If `manifest.json` is unreadable, malformed or missing while item folders exist,
+artikeep pauses writes and Git sync. Preserve a copy of the entire archive,
+including hidden files. Check permissions and `.hooklog/errors.log`. If necessary,
+restore a known-good `manifest.json` matching the item folders and version history
+from a backup or a verified commit. A copy of broken JSON cannot rebuild the catalog.
+Run `artikeep doctor`, then retry missed captures with `artikeep scan codex`
+(substitute your agent) or repeat the original manual add.
+
+Restoring a version in the gallery checks the snapshot against recorded file
+changes before replacement. If it is incomplete, try another version.
+If rollback itself fails, preserve the recovery files in `.hooklog/restore-*`.
 
 ## Limits, honestly
 

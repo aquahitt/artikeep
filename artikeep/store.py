@@ -19,7 +19,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import traceback
 from pathlib import Path
 
@@ -39,6 +38,51 @@ def web_links(key, entry):
     """Exact web links only. File paths and internal keys stay out of URL lookup."""
     values = [entry.get("url"), key, entry.get("origin"), *entry.get("former_urls", [])]
     return list(dict.fromkeys(v for v in values if isinstance(v, str) and v.lower().startswith(("https://", "http://"))))
+
+
+class ManifestError(RuntimeError):
+    """The catalog is unsafe to use. Never fall back to a fresh archive."""
+
+    def __init__(self, reason):
+        super().__init__("manifest.json: %s. Archive writes and sync paused. Preserve the archive, "
+                         "restore a known-good manifest.json or correct its permissions, then run "
+                         "artikeep doctor and retry the missed capture." % reason)
+
+
+def _validate_manifest(m):
+    if not isinstance(m, dict) or m.get("version", 1) != 1 or not isinstance(m.get("items"), dict):
+        raise ManifestError("invalid catalog structure")
+    folders = set()
+    for entry in m["items"].values():
+        name = entry.get("dir") if isinstance(entry, dict) else None
+        if (not isinstance(name, str) or not name or "/" in name or name in (".", "..")
+                or "\0" in name or name in folders):
+            raise ManifestError("invalid or duplicate item folder")
+        folders.add(name)
+        for field, kind in (("publishes", dict), ("former_urls", str)):
+            values = entry.get(field, [])
+            if not isinstance(values, list) or not all(isinstance(x, kind) for x in values):
+                raise ManifestError("invalid " + field)
+        versions = entry.get("versions", [])
+        if not isinstance(versions, list):
+            raise ManifestError("invalid version list")
+        seen = set()
+        for n, v in enumerate(versions, 1):
+            path = v.get("dir") if isinstance(v, dict) else None
+            if (not isinstance(path, str) or not path.startswith("versions/") or len(Path(path).parts) != 2
+                    or path != str(Path(path)) or ".." in Path(path).parts or "\0" in path or path in seen or v.get("n") != n
+                    or not isinstance(v.get("at"), str) or not isinstance(v.get("changed", []), list)
+                    or not all(isinstance(x, str) for x in v.get("changed", []))):
+                raise ManifestError("invalid version record")
+            seen.add(path)
+
+
+class RestoreIncomplete(ValueError):
+    """A snapshot cannot be used as the current copy."""
+
+
+class RestoreRollback(OSError):
+    """Keep the staging area for manual recovery."""
 
 
 class Lock:
@@ -67,6 +111,7 @@ class Store:
     # ------------------------------------------------------------ housekeeping
 
     def ensure(self) -> "Store":
+        self.load()
         self.root.mkdir(parents=True, exist_ok=True)
         self.log.mkdir(parents=True, exist_ok=True)
         gi = self.root / ".gitignore"
@@ -109,18 +154,39 @@ class Store:
     # ------------------------------------------------------------ manifest
 
     def load(self) -> dict:
-        if self.manifest_path.exists():
+        try:
             try:
-                return json.loads(self.manifest_path.read_text(encoding="utf-8"))
-            except Exception:
-                self.error("load manifest")
-                shutil.copy(self.manifest_path, self.log / ("manifest.broken.%d.json" % time.time()))
-        return {"version": 1, "items": {}}
+                raw = self.manifest_path.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                if self.manifest_path.is_symlink():
+                    raise ManifestError("broken catalog link")
+                try:
+                    populated = any(p.is_dir() for p in self.items.iterdir())
+                except FileNotFoundError:
+                    populated = False
+                if populated:
+                    raise ManifestError("missing catalog with existing item folders")
+                return {"version": 1, "items": {}}
+            m = json.loads(raw)
+            _validate_manifest(m)
+            return m
+        except (OSError, ValueError, ManifestError) as exc:
+            # Keep the original in place. A damaged catalog is not a usable backup.
+            self.error("load manifest")
+            if isinstance(exc, ManifestError):
+                raise
+            raise ManifestError(str(exc)) from exc
 
     def save(self, m: dict) -> None:
+        _validate_manifest(m)
+        self.load()  # also guard direct writes and damage since the caller read the catalog
         tmp = self.manifest_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-        tmp.replace(self.manifest_path)
+        try:
+            tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+            tmp.replace(self.manifest_path)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def item_dir(self, entry: dict) -> Path:
         return self.items / entry["dir"]
@@ -130,6 +196,9 @@ class Store:
         entry = m["items"].get(key)
         if entry:
             return entry
+        # Establish the catalog before creating the first item directory.
+        if not m["items"] and not self.manifest_path.exists():
+            self.save(m)
         when = when or now_iso()
         name = "%s-%s" % (when[:10], slugify(title or key.rsplit("/", 1)[-1]))
         taken = {e["dir"] for e in m["items"].values()}
@@ -144,16 +213,27 @@ class Store:
 
     @staticmethod
     def version_files(item: Path) -> dict:
+        # Glob can silently omit inaccessible subdirectories, even in a nonempty snapshot.
+        def fail(error):
+            raise error
+
         out = {}
-        for f in sorted(item.rglob("*")):
-            rel = f.relative_to(item)
-            if not f.is_file() or rel.parts[0] in VERSION_SKIP_DIRS or rel.name in VERSION_SKIP_FILES:
-                continue
-            if rel.name == "index.html":
-                head = f.read_text(encoding="utf-8", errors="ignore")[:300]
-                if any(mark in head for mark in VIEWER_MARKS):
-                    continue  # generated viewers are rebuilt per version
-            out[str(rel)] = f.read_bytes()
+        for root, dirs, names in os.walk(item, onerror=fail):
+            if Path(root) == item:
+                dirs[:] = [name for name in dirs if name not in VERSION_SKIP_DIRS]
+            for name in sorted(names):
+                f = Path(root) / name
+                rel = f.relative_to(item)
+                if rel.parts[0] in VERSION_SKIP_DIRS or name in VERSION_SKIP_FILES:
+                    continue
+                if not f.is_file():
+                    raise OSError("Cannot read archive file: %s" % f)
+                data = f.read_bytes()
+                if name == "index.html":
+                    head = data[:1200].decode("utf-8", errors="ignore")[:300]
+                    if any(mark in head for mark in VIEWER_MARKS):
+                        continue  # generated viewers are rebuilt per version
+                out[str(rel)] = data
         return out
 
     def snapshot(self, item: Path, entry: dict, at: str, label: str | None = None,
@@ -170,6 +250,10 @@ class Store:
             before = self.version_files(prev) if prev.exists() else {}
             if before == files:
                 return None
+        return self._freeze(item, versions, files, before, at, label, prov)
+
+    @staticmethod
+    def _freeze(item, versions, files, before, at, label, prov):
         n = len(versions) + 1
         vdir = "versions/%03d-%s" % (n, at[:16].replace(":", "").replace("-", ""))
         for rel, data in files.items():
@@ -281,28 +365,76 @@ class Store:
             self.save(m)
 
     def restore(self, folder: str, n: int) -> str | None:
-        """Make version n the current state again, as a new version: history is never rewritten."""
+        """Prepare both copies before replacing current files. Commit the manifest last."""
         with self.lock("manifest"):
             m = self.load()
             _, e = self.find(m, folder)
-            v = next((v for v in e.get("versions") or [] if v["n"] == n), None)
-            if not v:
-                raise KeyError("version %s" % n)
+            versions = e.get("versions") or []
             item = self.item_dir(e)
-            files = self.version_files(item / v["dir"])
-            for f in item.iterdir():
-                if f.name in VERSION_SKIP_DIRS or f.name in VERSION_SKIP_FILES:
-                    continue
-                shutil.rmtree(f) if f.is_dir() else f.unlink()
-            for rel, data in files.items():
-                dst = item / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                dst.write_bytes(data)
-            when = now_iso()
-            vdir = self.snapshot(item, e, when, "restored v%d" % n)
-            e["updated"] = when
-            self.save(m)
-        return vdir
+            expected = set()
+            for v in versions:
+                # A missing change list breaks the chain of evidence for older paths.
+                if "changed" not in v:
+                    expected.clear()
+                for change in v.get("changed", []):
+                    if change.startswith("-"):
+                        expected.discard(change[1:])
+                    else:
+                        expected.add(change)
+                if v["n"] == n:
+                    break
+            else:
+                raise KeyError("version %s" % n)
+
+            try:
+                files = self.version_files(item / v["dir"])
+                if not files or expected.difference(files):
+                    raise RestoreIncomplete("The selected snapshot is empty or missing required files.")
+                if files == self.version_files(item):
+                    return None
+                previous = self.version_files(item / versions[-1]["dir"])
+            except OSError as exc:
+                raise RestoreIncomplete("Cannot read the files needed to restore this version.") from exc
+
+            stage = Path(tempfile.mkdtemp(prefix="restore-", dir=self.log))
+            moves = []
+            preserve = False
+            try:
+                incoming, backup = stage / "current", stage / "previous"
+                backup.mkdir()
+                for rel, data in files.items():
+                    dest = incoming / rel
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(data)
+                when = now_iso()
+                vdir = self._freeze(stage, versions, files, previous, when, "restored v%d" % n, None)
+                if (item / vdir).exists():
+                    raise OSError("New version directory already exists")
+
+                def move(src, dst):
+                    src.replace(dst)
+                    moves.append((dst, src))
+
+                for f in list(item.iterdir()):
+                    if f.name not in VERSION_SKIP_DIRS and f.name not in VERSION_SKIP_FILES:
+                        move(f, backup / f.name)
+                for f in list(incoming.iterdir()):
+                    move(f, item / f.name)
+                move(stage / vdir, item / vdir)
+                e["updated"] = when
+                self.save(m)
+                return vdir
+            except Exception:
+                try:
+                    for src, dst in reversed(moves):
+                        src.replace(dst)
+                except OSError as exc:
+                    preserve = True
+                    raise RestoreRollback("Rollback failed. Recovery files retained in %s" % stage) from exc
+                raise
+            finally:
+                if not preserve:
+                    shutil.rmtree(stage, ignore_errors=True)
 
     def restore_files(self, key: str, e: dict, n: int | None = None, dest=None) -> dict:
         """Copy the files of version n (default the newest) into a folder an agent can publish from.
@@ -353,7 +485,7 @@ class Store:
         return out
 
     def delete(self, folder: str) -> str:
-        """Drop an item from the archive. Its files stay in git history, so this can be undone."""
+        """Remove the current files, versions and collection memberships."""
         with self.lock("manifest"):
             m = self.load()
             key, e = self.find(m, folder)

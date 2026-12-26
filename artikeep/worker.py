@@ -13,7 +13,7 @@ import time
 
 from artikeep import gallery, issues, search
 from artikeep.adapters import claude_code
-from artikeep.store import Store
+from artikeep.store import ManifestError, Store
 from artikeep.util import now_iso
 from artikeep.viewers import make_canvas_viewer, make_doc_viewer, make_offline, make_react_viewer
 
@@ -43,6 +43,8 @@ def one_pass(store: Store, push: bool) -> None:
             m = store.load()
             if claude_code.merge_typed_data(store, m):
                 store.save(m)
+    except ManifestError:
+        raise
     except Exception:
         store.error("merge data/")
     try:
@@ -87,6 +89,8 @@ def one_pass(store: Store, push: bool) -> None:
         except Exception:
             store.error("search index")
         gallery.build(store, store.load())
+    except ManifestError:
+        raise
     except Exception:
         store.error("worker build")
     sync(store, push)
@@ -100,6 +104,7 @@ def sync(store: Store, push: bool) -> None:
     try:
         if not (store.root / ".git").exists():
             return
+        store.load()  # sync can also be invoked without a build pass
         git(store, "add", "-A")
         if git(store, "diff", "--cached", "--quiet", check=False).returncode != 0:
             git(store, "commit", "-q", "-m", "archive: %s" % now_iso())
@@ -110,6 +115,7 @@ def sync(store: Store, push: bool) -> None:
             if r.returncode != 0:
                 git(store, "rebase", "--abort", check=False)
                 store.note("push.log", "pull --rebase failed, local commits kept: %s" % r.stderr.strip())
+            store.load()  # recheck after pull before publishing
             from artikeep import secretscan
             ok, hits = secretscan.check_before_push(store)
             if hits:
@@ -125,5 +131,7 @@ def sync(store: Store, push: bool) -> None:
                 store.note("push.log", r.stderr.strip())
                 from artikeep.notify import notify
                 notify(store, "push", "artikeep: the archive is not syncing (git push failed, see .hooklog/push.log)", every=86400)
+    except ManifestError:
+        raise
     except Exception:
         store.error("worker git")

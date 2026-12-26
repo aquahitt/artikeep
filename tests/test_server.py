@@ -5,6 +5,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from unittest import mock
 
 from tests.helpers import TempArchive
@@ -111,6 +112,37 @@ class ServerTest(TempArchive):
         hits = json.loads(body)["hits"]
         self.assertEqual([h["id"] for h in hits], [self.e1["dir"]])
         self.assertIn("[гостиной]", hits[0]["snippet"])
+
+    def test_failed_restore_api(self):
+        item = self.store.item_dir(self.e1)
+        url = "/api/item/%s/restore" % self.e1["dir"]
+        self.assertEqual(json.loads(self.post(url, {"n": 2})[1])["note"], "unchanged")
+        before = self.manifest()
+        original = (item / "index.html").read_bytes()
+        rename = Path.replace
+
+        def fail_install(path, target):
+            if path.parent.name == "current" and target.parent == item:
+                raise OSError("interrupted")
+            return rename(path, target)
+
+        for fault in (mock.patch.object(Path, "write_bytes", side_effect=OSError("full")),
+                      mock.patch.object(Path, "replace", fail_install),
+                      mock.patch.object(self.store, "save", side_effect=OSError("full"))):
+            with fault:
+                code, body = self.post(url, {"n": 1})
+            self.assertEqual((code, json.loads(body)["code"]), (500, "restoreWrite"))
+            self.assertEqual((item / "index.html").read_bytes(), original)
+            self.assertEqual(self.manifest(), before)
+        first = item / self.e1["versions"][0]["dir"]
+        (first / "index.html").unlink()
+        for partial in (False, True):
+            if partial:
+                (first / "logo.png").write_bytes(b"image")
+            code, body = self.post(url, {"n": 1})
+            self.assertEqual((code, json.loads(body)["code"]), (409, "restoreIncomplete"))
+            self.assertEqual((item / "index.html").read_bytes(), original)
+            self.assertEqual(self.manifest(), before)
 
     def test_edit_restore_delete(self):
         d = self.e1["dir"]

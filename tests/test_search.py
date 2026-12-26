@@ -28,10 +28,10 @@ class FilteredSearchTest(TempArchive):
             key = "private-%03d" % i
             items[key] = {"dir": key, "title": "Delivery private", "project": "/private",
                           "agent": "claude-code", "main": "index.html"}
+        self.store.save({"items": items})
         private = self.store.items / "private-000"
         private.mkdir(parents=True)
         (private / "index.html").write_text("<p>Delivery confidential</p>")
-        self.store.save({"items": items})
         self.project = str(self.work)
         for key, body in (("target-a", b"Delivery today"), ("target-b", b"Delivery delivery")):
             self.store.save_item(key, {"plan.md": body}, main="plan.md", title=key,

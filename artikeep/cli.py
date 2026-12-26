@@ -30,7 +30,7 @@ import subprocess
 import sys
 
 from artikeep import __version__, config
-from artikeep.store import Store
+from artikeep.store import ManifestError, Store
 
 
 def _project_args(p) -> None:
@@ -58,8 +58,8 @@ def _hook(agent: str, event: str) -> int:
     """Never fail the host tool: a hook error must not block the agent's work."""
     store = Store()
     try:
-        store.ensure()
         raw = sys.stdin.read()
+        store.ensure()  # validate before adapter-specific exception handling
         payload = json.loads(raw) if raw.strip() else {}
         if agent == "claude-code":
             from artikeep.adapters import claude_code as mod
@@ -72,6 +72,14 @@ def _hook(agent: str, event: str) -> int:
         fn = mod.COMMANDS.get(event)
         if fn:
             fn(store, payload)
+    except ManifestError as exc:
+        from artikeep.notify import notify
+        message = "Missed %s capture. %s After recovery run artikeep scan %s." % (agent, exc, agent)
+        store.note("errors.log", message)
+        print(message, file=sys.stderr)
+        notify(store, "manifest", message)
+        if agent == "codex" and event == "stop":
+            print("{}")
     except Exception:
         store.error("hook %s %s" % (agent, event))
         from artikeep.notify import notify
@@ -82,6 +90,14 @@ def _hook(agent: str, event: str) -> int:
 
 
 def main(argv=None) -> int:
+    try:
+        return _main(argv)
+    except ManifestError as exc:
+        print("artikeep: %s" % exc, file=sys.stderr)
+        return 1
+
+
+def _main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["hook"]:
         return _hook(argv[1] if len(argv) > 1 else "", argv[2] if len(argv) > 2 else "")
@@ -197,10 +213,14 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     store = Store()
 
+    if a.cmd in ("scan", "allow", "import", "serve"):
+        store.load()
     if a.cmd == "init":
         from pathlib import Path
         root = Path(a.path).expanduser().resolve() if a.path else store.root
-        st = Store(root).ensure()
+        st = Store(root)
+        st.load()
+        st.ensure()
         if not (root / ".git").exists():
             subprocess.run(["git", "-C", str(root), "init", "-q", "-b", "main"], check=False)
         if a.remote:

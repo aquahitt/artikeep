@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.1 — 2026-12-26
+
+### Fixed
+
+- Gallery restore checks snapshots for missing files and rolls back failed
+  replacements, including failures while saving the catalog (#56).
+- Archive writes and Git sync stop if the catalog is damaged, unreadable or
+  missing from a populated archive. Hooks report how to retry a missed capture (#57).
+- The delete dialog explains which files and collection memberships disappear
+  and when Git history may be incomplete (#58).
+
 ## 0.8.0 — 2026-12-26
 
 ### Added
