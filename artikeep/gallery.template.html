@@ -107,6 +107,13 @@ dialog.dlg::backdrop{background:var(--scrim)}
 .dlg .msg{color:var(--missing);font-size:13px}
 .btn.danger{border-color:var(--missing);background:var(--missing);color:#fff}
 .drop{position:fixed;inset:12px;z-index:70;border:2px dashed var(--canvas);border-radius:20px;background:color-mix(in srgb,var(--paper) 88%,transparent);display:grid;place-items:center;font-size:18px;font-weight:500;pointer-events:none}
+.history-note{color:var(--ink-2);font-size:13px;margin:0 0 16px}
+.history-match{position:relative;z-index:3;grid-column:1/-1;border-top:1px solid var(--line-2);padding:10px 0 4px;overflow-wrap:anywhere;font-size:13px;line-height:1.5}
+.history-match header{color:var(--ink-2);font-size:12px}
+.history-match p{margin:4px 0}
+.history-match footer{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.history-match .btn{height:30px;padding:0 8px;font-size:12px;border-color:var(--line)}
+.history-match mark{background:color-mix(in srgb,var(--canvas) 30%,transparent);color:inherit}
 .snip{margin:4px 0 0;font-size:12.5px;line-height:1.45;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .snip mark,.lrow small mark{background:color-mix(in srgb,var(--canvas) 22%,transparent);color:inherit;border-radius:3px;padding:0 2px}
 
@@ -399,6 +406,8 @@ const D = JSON.parse(document.getElementById("data").textContent);
 /* ---------- language ---------- */
 const I18N = {
   ru: {
+    allVersions: "Все версии", searchHistory: "Искать во всех версиях", matchRequest: "Запрос", matchTitle: "Заголовок", matchFile: "Файл", getZip: "Скачать ZIP",
+    historyNote: "Поиск по тексту и запросам. Текст изображений, PDF и файлов Office не распознаётся.", searching: "Идёт поиск…",
     title: "Архив артефактов", search: "Поиск", searchPh: "Название, текст, проект или номер задачи", clearSearch: "Очистить поиск",
     keys: "Горячие клавиши", keysTip: "Горячие клавиши (?)", compareVersions: "Сравнение версий", close: "Закрыть",
     kSearch: "Поиск", kGrid: "Сетка", kList: "Список", kArrows: "Предыдущий и следующий артефакт в панели; в сравнении — соседняя пара версий",
@@ -456,6 +465,8 @@ const I18N = {
     loading: "Проверяю…", unchanged: "Без изменений: эта версия уже текущая",
   },
   en: {
+    allVersions: "All versions", searchHistory: "Search all versions", matchRequest: "Request", matchTitle: "Title", matchFile: "File", getZip: "Get ZIP",
+    historyNote: "Searches text and requests. Images, PDFs and Office files have no text extraction.", searching: "Searching…",
     title: "Artifact archive", search: "Search", searchPh: "Title, text, project or issue number", clearSearch: "Clear search",
     keys: "Keyboard shortcuts", keysTip: "Keyboard shortcuts (?)", compareVersions: "Version comparison", close: "Close",
     kSearch: "Search", kGrid: "Grid", kList: "List", kArrows: "Previous and next item in the panel; in a comparison, the neighbouring pair of versions",
@@ -544,12 +555,12 @@ const linkTo = it => location.href.split("#")[0] + "#a=" + encodeURIComponent(it
 
 let items = D.items;
 let MULTI_AGENT = new Set(items.map(i => i.agent)).size > 1;
-let FTS = {q: "", hits: new Map()};  // full-text matches from the server: dir -> snippet
+let FTS = {q: "", hits: new Map()};
 const ftsHit = it => S.q && FTS.q === S.q && FTS.hits.has(it.dir);
 const snipHtml = s => esc(s).replace(/\[(.+?)\]/g, "<mark>$1</mark>");
 const S = loadState();
 function loadState() {
-  const st = {facetsOpen: false, tab: "items", q: "", projects: [], agents: [], types: [], copies: [], issuesOnly: false, starredOnly: false, chosenOnly: false, colls: [], mode: "side", service: false, view: "grid", size: "m", group: "none", sort: "updated", open: null, pick: [], cmp: null, solo: false, diffClosed: false};
+  const st = {history: false, facetsOpen: false, tab: "items", q: "", projects: [], agents: [], types: [], copies: [], issuesOnly: false, starredOnly: false, chosenOnly: false, colls: [], mode: "side", service: false, view: "grid", size: "m", group: "none", sort: "updated", open: null, pick: [], cmp: null, solo: false, diffClosed: false};
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("archive-ui") || "{}"); } catch (e) {}
   ["view", "size", "group", "sort"].forEach(k => { if (saved[k]) st[k] = saved[k]; });
@@ -574,7 +585,7 @@ const filtersOn = () => S.q || S.projects.length || S.agents.length || S.types.l
 const facetVal = {projects: it => it.project, agents: it => it.agent, types: it => it.type, copies: it => it.status};
 function pass(it, ignore) {
   if (!S.service && it.service) return false;
-  if (S.q && !haystack(it).includes(S.q.toLowerCase()) && !ftsHit(it)) return false;
+  if (S.q && !ftsHit(it) && (S.history || !haystack(it).includes(S.q.toLowerCase()))) return false;
   for (const k of ["projects", "agents", "types", "copies"]) if (ignore !== k && S[k].length && !S[k].includes(facetVal[k](it))) return false;
   if (S.issuesOnly && !it.issues.length) return false;
   if (S.starredOnly && !it.star) return false;
@@ -606,6 +617,23 @@ function quick(it, cls = "sm", pos = "below") {
     + ib("link", t("copyLink"), `data-copy-link="${esc(it.dir)}"` + tp, cls)
     + (it.versions.length > 1 ? ib("compare", t("firstCurrent"), `data-quick-cmp="${esc(it.dir)}"` + tp, cls) : "");
 }
+function historyMatches(it) {
+  if (!S.history || !ftsHit(it)) return "";
+  const words = S.q.match(/[\p{L}\p{N}_]+/gu) || [];
+  const pattern = words.length ? new RegExp("(" + words.join("|") + ")", "giu") : null;
+  const latest = it.versions.at(-1);
+  return FTS.hits.get(it.dir).map(m => {
+    const v = it.versions.find(v => v.n === m.version);
+    if (m.version && !v) return "";
+    const label = m.source === "file" ? t("matchFile") + " · " + esc(m.path) : t(m.source === "request" ? "matchRequest" : "matchTitle");
+    const text = pattern ? m.snippet.split(pattern).map((s, i) => i % 2 ? `<mark>${esc(s)}</mark>` : esc(s)).join("") : esc(m.snippet).replaceAll(esc(S.q), () => `<mark>${esc(S.q)}</mark>`);
+    return `<div class="history-match" data-item="${esc(it.dir)}">
+      <header>${v ? `v${v.n} · ${esc(v.at)} · ` : ""}${label}</header><p>${text}</p>
+      ${v ? `<footer><a class="btn" href="${esc(verUrl(it, v))}" target="_blank" rel="noopener">${t("openV", v.n)}</a>
+        ${v !== latest ? `<button class="btn" data-version-compare="${v.n}">${t("compareWith", latest.n)}</button>` : ""}
+        <button class="btn" data-version-copy="${v.n}">${t("getZip")}</button></footer>` : ""}</div>`;
+  }).join("");
+}
 function card(it) {
   const iss = it.issues.length ? `<span class="mi">${ic("issue", "sm")}${it.issues.length === 1 ? "#" + it.issues[0] : it.issues.length}</span>` : "";
   return `<article class="card t-${it.type}${S.open === it.dir ? " cur" : ""}">
@@ -613,18 +641,18 @@ function card(it) {
     ${thumb(it)}${stamp(it)}<div class="qa">${quick(it)}</div>
     <div class="bd"><h3>${esc(it.title)}</h3>
       <div class="meta"><span>${L.type[it.type]}</span>${MULTI_AGENT ? `<span>${esc(agentLabel(it.agent))}</span>` : ""}<span>${fmt(it.updated)}</span>${it.versions.length > 1 ? `<span class="mi">${ic("history", "sm")}${it.versions.length}</span>` : ""}${it.star ? `<span class="mi mk-chosen" data-tip="${t("starredOnly")}">${ic("star", "sm")}</span>` : ""}${it.collections.length ? `<span class="mi" data-tip="${esc(t("inCollections", it.collections.join(", ")))}">${ic("folder", "sm")}${it.collections.length}</span>` : ""}${hasChosen(it) ? `<span class="mi mk-chosen" data-tip="${t("markChosen")}">${ic("check", "sm")}</span>` : ""}${iss}${it.status === "exact" ? `<span class="copy s-exact">${t("restoredChip")}</span>` : ""}</div>
-      ${ftsHit(it) && FTS.hits.get(it.dir) ? `<p class="snip">${snipHtml(FTS.hits.get(it.dir))}</p>` : ""}${vstrip(it)}</div></article>`;
+      ${!S.history && ftsHit(it) && FTS.hits.get(it.dir) ? `<p class="snip">${snipHtml(FTS.hits.get(it.dir))}</p>` : ""}${historyMatches(it)}${vstrip(it)}</div></article>`;
 }
 function row(it) {
   const sub = it.desc || (MULTI_AGENT ? agentLabel(it.agent) : "");
-  const subHtml = ftsHit(it) && FTS.hits.get(it.dir) ? snipHtml(FTS.hits.get(it.dir)) : esc(sub);
+  const subHtml = !S.history && ftsHit(it) && FTS.hits.get(it.dir) ? snipHtml(FTS.hits.get(it.dir)) : esc(sub);
   return `<div class="lrow t-${it.type}${S.open === it.dir ? " cur" : ""}"><button class="main-btn" type="button" data-open="${esc(it.dir)}" aria-label="${esc(t("details", it.title))}"></button>${thumb(it)}
     <span><b>${esc(it.title)}</b><small>${subHtml}</small></span>
     <span class="c-proj">${esc(projLabel(it.project))}</span>
     <span class="tag"><span class="sw ${it.type} t-${it.type}"></span>${L.type[it.type]}</span>
     <span class="n">${it.versions.length || "—"}</span>
     <span class="c-iss">${it.issues.length ? it.issues.slice(0, 2).map(n => "#" + n).join(", ") + (it.issues.length > 2 ? " +" + (it.issues.length - 2) : "") : "—"}</span>
-    <span class="n c-date">${fmt(it.updated)}</span><span class="acts">${quick(it, "sm ghost", "")}</span></div>`;
+    <span class="n c-date">${fmt(it.updated)}</span><span class="acts">${quick(it, "sm ghost", "")}</span>${historyMatches(it)}</div>`;
 }
 const listHead = () => `<div class="lrow head"><span></span><span>${t("colTitle")}</span><span class="c-proj">${t("colProject")}</span><span class="tag">${t("colType")}</span><span class="n">${t("colVersions")}</span><span class="c-iss">${t("colIssues")}</span><span class="n c-date">${t("colChanged")}</span><span></span></div>`;
 function dropdown(key, label, options, cur, extraCls = "") {
@@ -694,15 +722,19 @@ function renderItems() {
   const groupsHtml = groups.map(([n, arr]) => arr.length ? `<section class="group">${head(n, arr)}${body(arr)}</section>` : "").join("");
   const lostHtml = lost.length ? `<details class="lost"><summary>${ic("chev")}${t("lost", lost.length)}</summary><ul>${lost.map(it =>
     `<li class="t-${it.type}"><button type="button" data-open="${esc(it.dir)}">${esc(it.title)}</button><small>${L.type[it.type]}, ${fmt(it.updated)}${it.issues.length ? t("issuesList", it.issues.map(n => "#" + n).join(", ")) : ""}</small></li>`).join("")}</ul></details>` : "";
-  const empty = !main.length && !lost.length ? `<div class="empty"><p style="margin:0">${t("nothing")}</p>${filtersOn() ? `<button class="btn" type="button" data-reset>${ic("x", "sm")}${t("resetFilters")}</button>` : ""}</div>` : "";
+  const pending = S.history && S.q && S.q !== FTS.q;
+  const offer = LIVE && S.q && !S.history ? `<button class="btn" data-history>${t("searchHistory")}</button>` : "";
+  const empty = pending ? `<div class="empty" role="status">${t("searching")}</div>` : !main.length && !lost.length ? `<div class="empty"><p style="margin:0">${t("nothing")}</p>${offer}${filtersOn() ? `<button class="btn" type="button" data-reset>${ic("x", "sm")}${t("resetFilters")}</button>` : ""}</div>` : "";
   return renderFacets() + `<section aria-label="${t("itemsAria")}">
     <div class="tool">
       <button class="ib only-mobile" type="button" data-toggle-facets aria-label="${t("filters")}" aria-expanded="${S.facetsOpen}" aria-controls="facets" data-tip="${t("filters")}">${ic("filter")}${filtersOn() ? `<span class="dot" aria-hidden="true"></span>` : ""}</button>
       <span class="seg icons" role="group" aria-label="${t("view")}">${["grid", "list"].map(v => `<button type="button" data-view="${v}" aria-pressed="${S.view === v}" aria-label="${t(v)}" data-tip="${t(v + "Key")}">${ic(v)}</button>`).join("")}</span>
       ${S.view === "grid" ? `<span class="seg" role="group" aria-label="${t("cardSize")}">${["s", "m", "l"].map(k => `<button type="button" data-size="${k}" aria-pressed="${S.size === k}" data-tip="${L.sizes[k]}" aria-label="${L.sizes[k]}">${k.toUpperCase()}</button>`).join("")}</span>` : ""}
       ${dropdown("group", t("group"), L.groups, S.group)}${dropdown("sort", t("order"), L.sorts, S.sort)}
+      ${LIVE ? `<span class="seg"><button type="button" data-history aria-pressed="${S.history}">${t("allVersions")}</button></span>` : ""}
       <span class="grow"></span><span class="count">${pl(main.length + lost.length, "item")}</span>
     </div>${activeChips()}
+    ${S.history ? `<p class="history-note">${t("historyNote")}</p>` : ""}
     ${recent.length ? `<section class="recent"><div class="sec-h"><h2>${t("recent")}</h2><span>${t("recentNote")}</span></div><div class="grid size-m">${recent.map(card).join("")}</div></section>` : ""}
     ${groupsHtml}${lostHtml}${empty}</section>`;
 }
@@ -832,6 +864,24 @@ document.addEventListener("click", e => {
   const opt = e.target.closest(".dd-menu li");
   if (opt) { chooseDd(opt.closest(".dd"), opt.dataset.value); return; }
   closeMenus();
+  if (LIVE && e.target.closest("[data-history]")) {
+    S.history = !S.history;
+    FTS = {q: "", hits: new Map()};
+    render(); runFts(true);
+    document.querySelector("[data-history]").focus();
+    return;
+  }
+  const action = e.target.closest("[data-version-compare],[data-version-copy]");
+  if (LIVE && action) {
+    const it = items.find(i => i.dir === action.closest("[data-item]").dataset.item);
+    if (action.dataset.versionCompare) {
+      openItem(it.dir);
+      openCompare(it.dir, action.dataset.versionCompare, it.versions.at(-1).n);
+    } else {
+      downloadVersion(it, "zip", action.dataset.versionCopy).catch(ex => toastErr(t("failed", ex.message)));
+    }
+    return;
+  }
   const act = e.target.closest("[data-act],[data-restore]");
   if (act && LIVE) { closeMenus(); liveAction(act); return; }
   const el = e.target.closest("[data-open],[data-close],[data-tab],[data-view],[data-size],[data-reset],[data-cmp],[data-cmp-close],[data-cmp-picked],[data-toggle-facets],[data-copy-link],[data-quick-cmp],[data-unchip],[data-step],[data-pair],[data-swap],[data-solo],[data-mode],[data-diff-toggle],[data-help-close]");
@@ -895,7 +945,7 @@ document.addEventListener("keydown", e => {
 document.getElementById("helpbtn").addEventListener("click", () => { document.getElementById("help").hidden = false; document.querySelector("[data-help-close]").focus(); });
 window.addEventListener("hashchange", () => {
   const h = new URLSearchParams(location.hash.slice(1)), a = h.get("a") || null, qq = h.get("q") || "";
-  if (a !== S.open || qq !== S.q) { S.open = a; S.q = qq; q.value = qq; S.pick = []; render(); }
+  if (a !== S.open || qq !== S.q) { S.open = a; S.q = qq; q.value = qq; S.pick = []; render(); runFts(true); }
 });
 /* ---------- live mode: artikeep serve ---------- */
 async function api(path, opts = {}) {
@@ -924,6 +974,15 @@ function dialog({title, body = "", ok, danger = false, cancel = true, submit}) {
   if (first) first.focus();
   return dlg;
 }
+async function downloadVersion(it, format, version) {
+  const qs = new URLSearchParams({format}); if (version) qs.set("version", version);
+  const r = await fetch(LIVE.api + "export/" + encodeURIComponent(it.dir) + "?" + qs, {headers: {"X-Artikeep-Token": LIVE.token}});
+  if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) {} throw new Error(j.error || String(r.status)); }
+  const name = decodeURIComponent(r.headers.get("X-Artikeep-Export-Name") || it.dir + "." + format), notes = decodeURIComponent(r.headers.get("X-Artikeep-Notes") || "");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast(notes ? t("exportedNote", name, notes) : t("exported", name));
+}
 function liveAction(el) {
   const it = items.find(i => i.dir === S.open); if (!it) return;
   const post = (action, body = {}) => api(`item/${encodeURIComponent(it.dir)}/${action}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -941,12 +1000,7 @@ function liveAction(el) {
       body: `<label class="f">${t("exportFormat")}<select name="format"><option value="html">${t("exportHtml")}</option><option value="zip">${t("exportZip")}</option><option value="pdf">PDF</option></select></label>`
         + (it.versions.length > 1 ? `<label class="f">${t("exportVersion")}<select name="version">${it.versions.slice().reverse().map(v => `<option value="${v.n}">v${v.n}, ${esc(v.at)}${v.n === cur ? " (" + t("current").toLowerCase() + ")" : ""}</option>`).join("")}</select></label>` : ""),
       submit: async fd => {
-        const qs = new URLSearchParams({format: fd.get("format")}); if (fd.get("version")) qs.set("version", fd.get("version"));
-        const r = await fetch(LIVE.api + "export/" + encodeURIComponent(it.dir) + "?" + qs, {headers: {"X-Artikeep-Token": LIVE.token}});
-        if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) {} throw new Error(j.error || String(r.status)); }
-        const name = decodeURIComponent(r.headers.get("X-Artikeep-Export-Name") || it.dir + "." + fd.get("format")), notes = decodeURIComponent(r.headers.get("X-Artikeep-Notes") || "");
-        const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = name; document.body.appendChild(a); a.click(); a.remove();
-        toast(notes ? t("exportedNote", name, notes) : t("exported", name));
+        await downloadVersion(it, fd.get("format"), fd.get("version"));
       }});
   } else if (el.dataset.act === "collect") {
     const names = [...new Set(items.flatMap(i => i.collections))].filter(n => !it.collections.includes(n)).sort();
@@ -979,18 +1033,24 @@ async function refresh(force) {
   const db = document.querySelector("#drawer .db"); if (db) db.scrollTop = keepScroll;
   if (S.q) runFts(true);
 }
-let SIG = D.sig, ftsTimer = null;
+let SIG = D.sig, ftsTimer = null, searchId = 0;
 function runFts(now) {
   clearTimeout(ftsTimer);
-  const q0 = S.q;
-  if (!LIVE || q0.length < 2) { FTS = {q: "", hits: new Map()}; return; }
+  const q0 = S.q, history = S.history, id = ++searchId;
+  if (!LIVE || !q0 || (!history && q0.length < 2)) { FTS = {q: "", hits: new Map()}; return; }
   ftsTimer = setTimeout(async () => {
     try {
-      const r = await api("search?q=" + encodeURIComponent(q0));
-      if (S.q !== q0) return;
-      FTS = {q: q0, hits: new Map(r.hits.map(h => [h.id, h.snippet]))};
+      const params = new URLSearchParams({q: q0, limit: items.length});
+      if (history) params.set("history", "1");
+      const r = await api("search?" + params);
+      if (id !== searchId || S.q !== q0) return;
+      FTS = {q: q0, hits: new Map(r.hits.map(h => [h.id, history ? h.matches : h.snippet]))};
       render();
-    } catch (e) {}
+    } catch (e) {
+      if (id !== searchId || S.q !== q0) return;
+      FTS = {q: q0, hits: new Map()};
+      render(); toastErr(t("failed", e.message));
+    }
   }, now ? 0 : 220);
 }
 async function upload(files) {

@@ -51,6 +51,9 @@ class Server:
              "description": "Search the local archive of artifacts AI agents made (pages, canvases, documents, files) "
                             "by words in their title or text. Empty query lists the newest. " + self._scope_note(),
              "inputSchema": {"type": "object", "properties": {
+                 "history": {"type": "boolean", "default": False,
+                             "description": "Search all versions. Pass the item id and matches[].version to read_artifact "
+                                            "or restore_artifact. Title matches have no version."},
                  "query": {"type": "string", "description": "Words to look for; any language."},
                  "agent": {"type": "string", "enum": list(AGENTS), "description": "Only items from this source."},
                  "collection": {"type": "string", "description": "Only items in this collection (see read_artifact)."},
@@ -109,7 +112,8 @@ class Server:
         st = self.store
         if name == "search_artifacts":
             hits = search(st, args.get("query") or "", scope=self.scope, agent=args.get("agent"),
-                          kind=args.get("type"), limit=int(args.get("limit") or 10), collection=args.get("collection"))
+                          kind=args.get("type"), limit=int(args.get("limit") or 10), collection=args.get("collection"),
+                          history=args.get("history") is True)
             if not hits:
                 return "No archived items match. " + self._scope_note()
             return DATA_NOTE + "\n" + json.dumps(hits, ensure_ascii=False, indent=1)

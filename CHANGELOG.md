@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0 — 2026-12-26
+
+### Added
+
+- Find removed text with `artikeep search --history` or `history: true` in MCP
+  `search_artifacts`. Each result groups matching revisions by item and identifies the file,
+  request or title behind the match. Pass the version number to read or restore the draft
+  you found (#46, #47).
+- In `artikeep serve`, select **All versions** to open a match, compare it with the latest
+  version or download a ZIP without changing the current copy (#48).
+
+### Changed
+
+- To keep project-scoped archives separate in MCP, `merge --find` and `merge` now work
+  within a project. Assign items to the same project before combining their histories.
+
 ## 0.6.2 — 2026-12-26
 
 ### Fixed

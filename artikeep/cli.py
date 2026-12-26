@@ -5,7 +5,7 @@
   artikeep doctor                       check that capture works on this machine
   artikeep open                         open the gallery in the browser (static file)
   artikeep serve [--port N] [--open]    the gallery as a local app: full-text search, live, actions
-  artikeep search WORDS [--json]        search the archive (--agent, --type, --project)
+  artikeep search WORDS [--history] [--json]        search the archive (--agent, --type, --project)
   artikeep add PATH… [--title T]        keep any file or page folder by hand
   artikeep attach ITEM --pr N           before/after of an item as a pull request comment
   artikeep digest [--days N] [--project P] [--format html|md]  what the agents made lately
@@ -132,6 +132,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("search", help="search the archive")
     p.add_argument("--collection", help="only items in this collection")
     p.add_argument("words", nargs="*")
+    p.add_argument("--history", action="store_true", help="search all saved versions and their requests")
     p.add_argument("--agent")
     p.add_argument("--type", choices=["page", "canvas", "doc", "file"])
     p.add_argument("--project", help="only this project folder (default: all)")
@@ -226,10 +227,17 @@ def main(argv=None) -> int:
         return serve(store, a.port, a.open)
     if a.cmd == "search":
         from artikeep.search import search
-        hits = search(store, " ".join(a.words), scope=a.project, agent=a.agent, kind=a.type, limit=a.limit, collection=a.collection)
+        hits = search(store, " ".join(a.words), scope=a.project, agent=a.agent, kind=a.type, limit=a.limit, collection=a.collection,
+                      history=a.history)
         if a.json:
             print(json.dumps(hits, ensure_ascii=False, indent=1))
         for h in [] if a.json else hits:
+            if a.history:
+                print("%s  %s" % (h["title"], store.items / h["id"]))
+                for match in h["matches"]:
+                    label = "v%d %s " % (match["version"], match["at"]) if "version" in match else ""
+                    print("    %s%s  %s" % (label, match.get("path", match["source"]), match["snippet"]))
+                continue
             print("%s  %-11s %-6s %s\n    %s%s" % (h["updated"], h["agent"], h["type"], h["title"],
                                                   store.items / h["id"], ("\n    " + h["snippet"]) if h["snippet"] else ""))
         if not hits and not a.json:

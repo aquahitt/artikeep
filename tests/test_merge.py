@@ -31,6 +31,9 @@ class MergeTest(TempArchive):
         other = self.mk("https://claude.ai/code/artifact/zzz", ["x"], ["2026-11-20T11:00:00"])
         self.assertEqual(merge.find(self.store), [sorted([a, b])])
         self.assertNotIn(other["dir"], merge.find(self.store)[0])
+        m["items"][B]["project"] = "/another"
+        self.store.save(m)
+        self.assertEqual(merge.find(self.store), [])
 
     def test_merge_interleaves_renumbers_and_keeps_the_newest_files(self):
         from artikeep import collections, merge
