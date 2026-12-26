@@ -14,12 +14,20 @@ from artikeep.store import Store
 FILE = "collections.json"
 
 
-def load(store: Store) -> dict:
+def load(store: Store, *, strict=False) -> dict:
     """{name: [item folder, ...]}"""
     try:
         data = json.loads((store.root / FILE).read_text(encoding="utf-8"))
-        return {n: list(v) for n, v in (data.get("collections") or {}).items() if v}
+        groups = data.get("collections")
+        if not isinstance(groups, dict) or not all(isinstance(ids, list) and all(isinstance(x, str) for x in ids)
+                                                   for ids in groups.values()):
+            raise ValueError("Invalid collections.json")
+        return {n: list(v) for n, v in groups.items() if v}
+    except FileNotFoundError:
+        return {}
     except Exception:
+        if strict:
+            raise
         return {}
 
 
@@ -29,7 +37,9 @@ def _save(store: Store, colls: dict) -> None:
     if not colls:
         path.unlink(missing_ok=True)
         return
-    path.write_text(json.dumps({"version": 1, "collections": colls}, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"version": 1, "collections": colls}, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
 
 
 def clean(name: str) -> str:

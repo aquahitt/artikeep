@@ -123,9 +123,13 @@ def _main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--uninstall", action="store_true")
 
+    p = sub.add_parser("codex-resume", help="allow replay of deleted captures for this source and project")
+    p.add_argument("source")
+    p.add_argument("--project", required=True)
     p = sub.add_parser("codex-summary", help="last observed Codex session in this project")
     p.add_argument("--project", default=".", help="project directory (default: current directory)")
-    sub.add_parser("doctor", help="check that capture works")
+    p = sub.add_parser("doctor", help="check that capture works")
+    p.add_argument("--check-remote", action="store_true", help="read the remote branch tip without syncing")
     sub.add_parser("open", help="open the gallery")
 
     p = sub.add_parser("serve", help="run the gallery as a local app on 127.0.0.1")
@@ -241,6 +245,16 @@ def _main(argv=None) -> int:
     if a.cmd == "install":
         from artikeep import install
         return install.run(store, a)
+    if a.cmd == "codex-resume":
+        from artikeep import replay
+        from artikeep.util import project_arg
+        try:
+            replay.resume(store, project_arg(a.project), a.source)
+        except (ValueError, OSError) as ex:
+            print("codex-resume: %s" % ex, file=sys.stderr)
+            return 1
+        print("Capture resumed. Run artikeep scan codex to replay recent sessions.")
+        return 0
     if a.cmd == "codex-summary":
         from artikeep.adapters import codex_summary
         try:
@@ -251,7 +265,7 @@ def _main(argv=None) -> int:
         return 0
     if a.cmd == "doctor":
         from artikeep import install
-        return install.doctor(store)
+        return install.doctor(store, check_remote=a.check_remote)
     if a.cmd == "open":
         page = store.root / "index.html"
         if not page.exists():

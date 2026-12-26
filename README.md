@@ -179,10 +179,14 @@ add files or chat exports by dropping them on the page. Pages that load their ow
 `fetch()` or ES modules, which browsers refuse over `file://`, work here. In Chrome, "Install
 as app" gives it its own window and dock icon.
 
-Deleting an item removes it from the gallery and all collections. The archive will lose
-the current files and all versions. Without Git or a commit, there may be no recoverable
-copy. Git history can only contain changes that were committed. Processing the source
-again may recreate the item if the source is still available.
+**Trash** keeps files, revisions and metadata in local `.trash/` until you
+explicitly confirm permanent removal. Use **Undo** immediately or **Trash → Restore**
+later, even without Git. The list shows deletion time and file bytes. A reused
+source, folder or changed collection blocks restoration. Resolve the conflict
+first, for example by renaming a newly created collection. Restore multiple
+deletions from one collection in reverse order. Git can sync removal from the
+active archive. Trash stays on the deleting device. Permanent removal cannot
+erase earlier commits, backups or the original source.
 
 When capturing fails, artikeep also says so on the desktop (macOS notification, or
 `notify-send` on Linux), at most once an hour per kind of failure; `"notify": false` turns it off.
@@ -369,6 +373,42 @@ artikeep metadata. File names and contents can still reveal personal information
 **With context** includes the original location and saved request when available.
 The CLI defaults to context. Use `artikeep export ID --version 2 --format zip --sharing`
 to share. Neither mode adds gallery link history.
+
+### Last capture in the live gallery
+
+In **Archive status → Latest Codex session**, explicitly select one full project
+path from active items. For projects without an active item use
+`artikeep codex-summary --project DIR`. Both read the same local cache. A save
+refers to the observed session and does not prove the file still exists.
+An absent summary, a broken cache, a missing transcript and a session without
+observed paths provide no proof of a save. Times older than 24 hours or in the
+future are flagged. Review the paths and suggestions before running commands
+yourself. Inspection sends no notifications. Static galleries and exports
+do not include the summary.
+
+### Deleted Codex captures
+
+Stop, SessionStart and `artikeep scan codex` skip an already deleted capture of the
+same project, source, session and revision (including referenced assets). A new
+session or changed bytes can create a new item. Manual `artikeep add` is independent.
+Undo removes the block. Permanent deletion retains local fingerprint markers without
+paths, prompts or content. They do not expire or sync. For older captures only the
+latest recorded digest and session are available. Other adapters can recreate items.
+Check `artikeep codex-summary` for **skipped: deleted capture**. Run
+`artikeep codex-resume PATH --project DIR` to clear the markers for that source,
+then `artikeep scan codex` to replay recent sessions.
+
+### Check synchronization
+
+`artikeep doctor` and **Archive status** inspect local Git state without contacting
+origin. Uncommitted files and outgoing commits are not covered by a previous push.
+A successful push records its commit and time locally for that branch and remote.
+After 24 hours the confirmation is stale. An unconfigured origin means local only.
+For a held push inspect `artikeep secrets`. After failure check access and divergence.
+Use `artikeep doctor --check-remote` or **Check remote branch** for a read-only
+lookup of the remote tip. It never pushes, pulls, rebases or updates local refs.
+A match only applies at that moment. Missing evidence, an unreachable server or
+unrecognized divergence yields unknown.
 
 ## Recovering an archive
 

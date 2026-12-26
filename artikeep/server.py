@@ -26,7 +26,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from artikeep import gallery, search
+from artikeep import gallery, search, trash
 from artikeep.store import RestoreIncomplete, RestoreRollback, Store
 from artikeep.util import now_iso, title_of
 
@@ -100,7 +100,14 @@ class App:
             if not st.restore(folder, int(body["n"])):
                 return {"ok": True, "note": "unchanged"}
         elif action == "delete":
-            st.delete(folder)
+            token = st.delete(folder)
+            self.after_change()
+            return {"ok": True, "token": token}
+        elif action == "recover":
+            trash.restore(st, folder)
+        elif action == "purge":
+            trash.purge(st, folder, body.get("confirm"))
+            return {"ok": True}
         elif action == "reveal":
             target = st.items / folder
             if not target.is_dir():
@@ -203,6 +210,8 @@ def app_handler(app: App):
                               {"Content-Security-Policy": "frame-ancestors 'none'", "Referrer-Policy": "no-referrer"})
                 elif url.path == "/api/version":
                     self.json({"sig": app.signature()})
+                elif url.path == "/api/trash":
+                    self.json({"items": trash.list_items(app.store)})
                 elif url.path == "/api/data":
                     self.json(app.data())
                 elif url.path.startswith("/api/verify/"):
@@ -228,6 +237,17 @@ def app_handler(app: App):
                     ctype = {"html": "text/html; charset=utf-8", "zip": "application/zip", "pdf": "application/pdf"}[name.rsplit(".", 1)[1]]
                     self.send(200, data, ctype, {"Content-Disposition": 'attachment; filename="%s"' % name.encode("ascii", "replace").decode().replace('"', ""),
                                                  "X-Artikeep-Export-Name": urllib.parse.quote(name), "X-Artikeep-Notes": urllib.parse.quote("; ".join(notes))})
+                elif url.path == "/api/codex-summary":
+                    from artikeep.adapters import codex_summary
+                    projects = q.get("project", [])
+                    allowed = {e.get("project") for e in app.store.load()["items"].values()}
+                    if len(projects) != 1 or not projects[0] or projects[0] not in allowed:
+                        self.json({"error": "Select one archive project."}, 400)
+                        return
+                    self.json(codex_summary.report(app.store, projects[0]))
+                elif url.path == "/api/sync":
+                    from artikeep import sync_status
+                    self.json(sync_status.inspect(app.store, q.get("remote") == ["1"]))
                 elif url.path == "/api/doctor":
                     self.json({"text": app.doctor()})
                 else:
@@ -259,6 +279,8 @@ def app_handler(app: App):
                     self.json(app.upload(name, raw))
                 else:
                     self.json({"error": "not found"}, 404)
+            except trash.Conflict as ex:
+                self.json({"code": "trashConflict", "error": str(ex)}, 409)
             except RestoreIncomplete as ex:
                 self.json({"code": "restoreIncomplete", "error": str(ex)}, 409)
             except RestoreRollback as ex:

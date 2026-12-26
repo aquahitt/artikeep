@@ -11,7 +11,7 @@ import json
 import subprocess
 import time
 
-from artikeep import gallery, issues, search
+from artikeep import gallery, issues, search, sync_status
 from artikeep.adapters import claude_code
 from artikeep.store import ManifestError, Store
 from artikeep.util import now_iso
@@ -104,10 +104,14 @@ def sync(store: Store, push: bool) -> None:
     try:
         if not (store.root / ".git").exists():
             return
-        store.load()  # sync can also be invoked without a build pass
-        git(store, "add", "-A")
-        if git(store, "diff", "--cached", "--quiet", check=False).returncode != 0:
-            git(store, "commit", "-q", "-m", "archive: %s" % now_iso())
+        # Do not stage a half-finished trash move. Release before network access.
+        with store.lock("manifest"):
+            store.load()  # sync can also be invoked without a build pass
+            if store.trash.exists():
+                git(store, "check-ignore", "-q", ".trash/")
+            git(store, "add", "-A")
+            if git(store, "diff", "--cached", "--quiet", check=False).returncode != 0:
+                git(store, "commit", "-q", "-m", "archive: %s" % now_iso())
         if push and store.settings.get("git_push") and git(store, "remote", check=False).stdout.strip():
             branch = git(store, "rev-parse", "--abbrev-ref", "HEAD", check=False).stdout.strip() or "main"
             # Another machine may have pushed: replay local commits on top, then push.
@@ -125,8 +129,11 @@ def sync(store: Store, push: bool) -> None:
                     "pushed anyway (secret_scan: warn)" if ok else "not pushed", where), every=86400)
                 store.note("push.log", "secret scan: %s%s" % ("" if ok else "push held back: ", where))
             if not ok:
+                sync_status.record(store, "held")
                 return
-            r = git(store, "push", "-q", "origin", "HEAD", check=False)
+            head = git(store, "rev-parse", "--verify", "HEAD").stdout.strip()
+            r = git(store, "push", "-q", "origin", head + ":refs/heads/" + branch, check=False)
+            sync_status.record(store, "failed" if r.returncode else "confirmed", head)
             if r.returncode != 0:
                 store.note("push.log", r.stderr.strip())
                 from artikeep.notify import notify
@@ -134,4 +141,5 @@ def sync(store: Store, push: bool) -> None:
     except ManifestError:
         raise
     except Exception:
+        sync_status.record(store, "failed")
         store.error("worker git")

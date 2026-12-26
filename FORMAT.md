@@ -20,8 +20,9 @@ write items into an archive as long as they follow this document.
     _thumb.jpg           optional: gallery thumbnail
   drafts/<date>-<id>/    unpublished pages mirrored from agent session folders
     _meta.json           {"session", "agent", "project"}
-  .gitignore             lists .hooklog/ and .cache/
-  .hooklog/              not committed: errors.log, payloads.jsonl, locks
+  .gitignore             excludes .hooklog/, .cache/ and /.trash/
+  .trash/                local recovery data, never a disposable cache
+  .hooklog/              local errors.log, payloads.jsonl, locks and sync.json (push evidence)
   .cache/                not committed: index.sqlite (search), codex-summary/ (latest local outcomes per project)
 ```
 
@@ -94,3 +95,22 @@ Each new version carries `sources`, keyed by relative source path. Each value re
 renumbering. For versions without it, a merge preserves the previously inferred paths
 in `legacy_paths` before recalculating `changed`. These paths can only prove omissions.
 The catalog version remains 1. The manifest is trusted, not signed.
+
+
+## Local recovery and status (0.10.0)
+
+`.trash/<token>/` holds the original item tree. Its sibling `<token>.json`
+preserves the key, complete entry, deletion time and collection membership.
+A pending move records the pre- and post-move groups in `pending.json`.
+The manifest determines which side owns the files at recovery. Preserve this
+directory during backup and recovery. Never serve it as item content.
+
+Codex entries can carry `capture_events`, pairs of opaque SHA-256 fingerprints
+for the project/source scope and session/revision. A path shared between
+projects may use a scoped suffix on its Codex key. Only deleted captures have
+local blocking markers in `.trash/replay/<scope>/<event>`. They outlive purge.
+The local summary cache binds each new record to the hash of its project path.
+
+`.hooklog/sync.json` records a fingerprint of the push destination and branch,
+the last attempted commit and result, and the last successful commit and time
+when available. Removing this evidence makes confirmation unavailable.
