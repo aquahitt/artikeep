@@ -41,16 +41,16 @@ def find(store: Store) -> list:
     for key, e in m["items"].items():
         if e.get("deleted"):
             continue
-        agent = e.get("agent", "claude-code")
+        scope = (e.get("project") or "", e.get("agent", "claude-code"))
         for p in e.get("publishes", []):
             if p.get("session") and p.get("source") and not p.get("asset"):
-                k = (agent, p["session"], p["source"])
+                k = (scope, p["session"], p["source"])
                 if k in seen:
                     parent[root(e["dir"])] = root(seen[k])
                 seen.setdefault(k, e["dir"])
         if e.get("type_url") and e.get("title"):
             for s in {p.get("session") for p in e.get("publishes", []) if p.get("session")}:
-                k = (agent, s, e["type_url"], e["title"].strip())
+                k = (scope, s, e["type_url"], e["title"].strip())
                 if k in seen:
                     parent[root(e["dir"])] = root(seen[k])
                 seen.setdefault(k, e["dir"])
@@ -72,6 +72,9 @@ def plan(store: Store, folders: list) -> dict:
     items = [by_dir[f] for f in dict.fromkeys(folders)]
     if any(e.get("deleted") for _, e in items):
         raise MergeError("an item is deleted")
+    # MCP access is scoped to the item, not individual versions.
+    if len({e.get("project") or "" for _, e in items}) > 1:
+        raise MergeError("items belong to different projects; assign them to the same project before merging")
     target_dir = items[0][1]["dir"]
     rows = []
     for order, (key, e) in enumerate(items):

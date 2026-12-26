@@ -239,6 +239,35 @@ artikeep rebuild                   # rebuild gallery and search index, commit an
 `~/.local/bin` for a clone, or `python3 <clone>/bin/artikeep`. With only the plugin, run
 any of them as `uvx artikeep …`.)
 
+### Find an earlier draft
+
+`artikeep search --history pickup --json` finds a word removed from the latest draft.
+Omit `--json` for a readable list. Results group matches by item, newest items first.
+Each match shows a file path or request, version, date and excerpt. Titles belong to
+the item. All words must occur in one source, in any order (case-insensitive substrings).
+Repeated occurrences share one excerpt. Filters and limits apply to items.
+
+Search reads saved requests, visible HTML, Markdown, plain text, CSV, JSON, Mermaid and
+common source files (Python, JS/TS including JSX/TSX, CSS, shell and SQL). It skips generated
+viewers, images, PDF and Office binaries. No OCR or script execution. History is scanned
+on demand without a disk index. On macOS with Python 3.11, `python3 scripts/bench-history.py`
+scanned 330 versions in 44/38 ms and 3,300 in 390/405 ms (first query / median of five repeats,
+ten 4 KiB Markdown revisions per item, OS caches left intact). Larger files may take longer.
+
+In `artikeep serve`, select **All versions** above the results or **Search all versions**
+in the empty state. Open a revision, compare it with the latest or choose **Get ZIP**.
+The download includes the selected files and an export README with the saved request, if present.
+Only **Make vN current** changes the archive, after confirmation. Static galleries keep their
+existing search and do not embed a full history index.
+
+With MCP, call `search_artifacts({"query":"pickup","history":true})`. For a file match,
+use the returned item `id`, match `version` and `path`, for example
+`read_artifact({"id":"plan","version":1,"file":"plan.md"})`. Then call
+`restore_artifact({"id":"plan","version":1})` for a separate copy. Omitting the number
+selects the latest version. A request match describes what was asked. A title match
+has no version. To keep MCP project boundaries intact, merge only items assigned
+to the same project. Reassign items explicitly before merging across projects.
+
 **From any agent**, through MCP:
 
 | Tool | Does |

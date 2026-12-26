@@ -80,6 +80,32 @@ class ServerTest(TempArchive):
             self.assertEqual(self.req(self.C + bad, headers=self.H)[0], 404, bad)
         self.assertEqual(self.req(self.B + "/items/%s/index.html" % d)[0], 404)  # artifacts never on the app origin
 
+    def test_history_matches_and_version_copy(self):
+        import io
+        import zipfile
+        from artikeep import gallery
+        for text, request in (("pickup shared", "purple"), ("delivery shared", "blue")):
+            e, _ = self.store.save_item("plan", {"plan.md": text.encode()}, main="plan.md",
+                                        agent="codex", request=request)
+        gallery.build(self.store, self.store.load())
+        self.assertNotIn("pickup shared", (self.home / "index.html").read_text())
+        def hits(q, suffix="&history=1"):
+            status, body = self.req(self.B + "/api/search?q=" + q + suffix, headers=self.H)
+            self.assertEqual(status, 200)
+            return json.loads(body)["hits"]
+        self.assertFalse(hits("pickup", ""))
+        self.assertEqual(hits("pickup")[0]["matches"][0]["version"], 1)
+        self.assertEqual(hits("purple")[0]["matches"][0]["source"], "request")
+        self.assertEqual([m["version"] for m in hits("shared")[0]["matches"]], [2, 1])
+        self.assertFalse(hits("absent"))
+        url = self.B + "/api/export/" + e["dir"] + "?format=zip&version=1"
+        status, data = self.req(url, headers=self.H)
+        self.assertEqual(status, 200)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self.assertEqual(z.read(next(f for f in z.namelist() if f.endswith("/plan.md"))), b"pickup shared")
+        self.assertEqual((self.store.item_dir(e) / "plan.md").read_text(), "delivery shared")
+        self.assertEqual(len(self.manifest()["items"]["plan"]["versions"]), 2)
+
     def test_full_text_search(self):
         st, body = self.req(self.B + "/api/search?q=%D0%B3%D0%BE%D1%81%D1%82%D0%B8%D0%BD%D0%BE%D0%B9", headers=self.H)  # гостиной
         hits = json.loads(body)["hits"]

@@ -109,13 +109,51 @@ def in_scope(entry: dict, scope: str | None) -> bool:
     return scope is None or (entry.get("project") or "") == scope
 
 
+def _history_matches(store, entry, terms):
+    """One excerpt per matching source. Keep title and requests separate from file text."""
+    def excerpt(text):
+        spans = []
+        for term in terms:
+            match = term.search(text)
+            if not match:
+                return None
+            spans.append(match.span())
+        # Keep every term visible even if the words are paragraphs apart.
+        radius = 100 // len(spans)
+        windows = []
+        for left, right in sorted(spans):
+            start, end = max(0, left - radius), right + radius
+            if windows and start <= windows[-1][1]:
+                windows[-1] = (windows[-1][0], max(end, windows[-1][1]))
+            else:
+                windows.append((start, end))
+        body = " … ".join(" ".join(text[a:b].split()) for a, b in windows)
+        return ("…" if windows[0][0] else "") + body + ("…" if windows[-1][1] < len(text) else "")
+
+    title = excerpt(entry.get("title") or entry["dir"])
+    if title:
+        yield {"source": "title", "snippet": title}
+    for version in reversed(entry.get("versions") or []):
+        info = {"version": version["n"], "at": version.get("at", "")}
+        request = excerpt(version.get("request") or "")
+        if request:
+            yield dict(info, source="request", snippet=request)
+        folder = store.item_dir(entry) / version["dir"]
+        for path, lines in version_text(folder).items():
+            snippet = excerpt(" ".join(lines))
+            if snippet:
+                yield dict(info, source="file", path=path, snippet=snippet)
+
+
 def search(store: Store, q: str, *, scope: str | None = None, agent: str | None = None,
-           kind: str | None = None, limit: int = 20, collection: str | None = None) -> list:
+           kind: str | None = None, limit: int = 20, collection: str | None = None,
+           history: bool = False) -> list:
     """Items matching q (all items when q is empty), newest first among equals."""
     from artikeep.gallery import item_type  # avoid an import cycle at module load
 
     m = store.load()
-    update_index(store, m)
+    if not history:
+        update_index(store, m)
 
     members = None
     if collection:
@@ -133,7 +171,22 @@ def search(store: Store, q: str, *, scope: str | None = None, agent: str | None 
         return not kind or item_type(store.item_dir(e), e) == kind
 
     hits = []
-    if q.strip():
+    matches = {}
+    if limit <= 0:
+        return []
+    if history and q.strip():
+        words = re.findall(r"\w+", q) or [q.strip()]
+        terms = [re.compile(re.escape(w), re.I) for w in dict.fromkeys(words)]
+        for key in sorted(m["items"], key=lambda k: m["items"][k].get("updated") or "", reverse=True):
+            if not keep(key):
+                continue
+            found = list(_history_matches(store, m["items"][key], terms))
+            if found:
+                matches[key] = found
+                hits.append((key, found[0]["snippet"]))
+                if len(hits) == limit:
+                    break
+    elif q.strip():
         db, fts = _connect(store)
         with closing(db):
             query = _fts_query(q) if fts else ""
@@ -163,4 +216,6 @@ def search(store: Store, q: str, *, scope: str | None = None, agent: str | None 
             "updated": (e.get("updated") or "")[:16], "versions": len(e.get("versions") or []),
             "origin": e.get("url") or e.get("origin") or key, "snippet": re.sub(r"\s+", " ", snip or "").strip(),
         })
+        if history:
+            out[-1]["matches"] = matches.get(key, [])
     return out

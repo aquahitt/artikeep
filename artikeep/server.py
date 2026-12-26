@@ -198,8 +198,11 @@ def app_handler(app: App):
                 elif url.path == "/api/data":
                     self.json(app.data())
                 elif url.path == "/api/search":
-                    hits = search.search(app.store, (q.get("q") or [""])[0], limit=int((q.get("limit") or ["200"])[0]))
-                    self.json({"hits": [{"id": h["id"], "snippet": h["snippet"]} for h in hits]})
+                    history = q.get("history") == ["1"]
+                    hits = search.search(app.store, (q.get("q") or [""])[0], history=history,
+                                         limit=int((q.get("limit") or ["200"])[0]))
+                    fields = ("id", "matches") if history else ("id", "snippet")
+                    self.json({"hits": [{k: h[k] for k in fields} for h in hits]})
                 elif len(url.path.strip("/").split("/")) == 3 and url.path.startswith("/api/export/"):
                     from artikeep import export
                     folder = urllib.parse.unquote(url.path.strip("/").split("/")[2])
