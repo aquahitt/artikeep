@@ -79,6 +79,9 @@ def plan(store: Store, folders: list) -> dict:
     rows = []
     for order, (key, e) in enumerate(items):
         for v in e.get("versions") or []:
+            if "sources" not in v:
+                from artikeep.verify import legacy_paths
+                v = dict(v, legacy_paths=legacy_paths(e, v["n"]))
             rows.append((v.get("at") or "", order, v["n"], e["dir"], v))
     if not rows:
         raise MergeError("these items have no versions to merge")

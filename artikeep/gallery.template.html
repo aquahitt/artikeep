@@ -461,6 +461,15 @@ const I18N = {
     export: "Экспорт файлом", exportTitle: "Экспорт одним файлом", exportBtn: "Скачать", exportFormat: "Формат", exportVersion: "Версия", exportHtml: "Страница (один HTML-файл)", exportZip: "Архив (zip)", exported: "Скачано: %s", exportedNote: "Скачано: %s (%s)",
     fTitle: "Название", fDesc: "Описание", fProjectPath: "Папка проекта (пусто: без проекта)", editTitle: "Название, описание и проект", delTitle: "Удалить из архива?",
     delText: "«%s» исчезнет из галереи и подборок. Текущие файлы и все версии будут удалены из архива. Без Git или без коммита копии для восстановления может не быть. В Git могли сохраниться только изменения, вошедшие в коммиты. Повторная обработка доступного источника может создать элемент заново.", delBtn: "Удалить",
+    zipMode: "Состав ZIP", shareZip: "Для передачи", contextZip: "С контекстом",
+    zipDetail: "Для передачи — исходники без сгенерированных страниц просмотра и краткий README без запроса, пути источника, URL и ID сессии. С контекстом — README также содержит данные источника и сохранённый запрос, если они есть. В самих файлах могут остаться личные данные и метаданные.",
+    noSnapshot: "Папка снимка отсутствует.",
+    checkFiles: "Проверить файлы", check_verified: "Проверено", check_problem: "Обнаружена проблема", check_unknown: "Недостаточно данных",
+    check_missing: "Отсутствуют", check_changed: "Изменены", check_added: "Добавлены", check_available: "Доступны для чтения",
+    checkScope: "Сверены пути, размеры и SHA-256 исходных файлов.", checkLegacy: "Проверены только известные пути. Исходные контрольные суммы не сохранены.",
+    checkLimit: "Проверяются только локальные исходники. Работа страницы и внешних ссылок не проверяется.",
+    checkWorking: "Рабочие файлы по сравнению с v%s", checkUnavailable: "Сравнение недоступно", checkSame: "Совпадают",
+    savedZip: "Скачать снимок v%s (ZIP)", workingZip: "Скачать рабочие файлы (ZIP)", workingFiles: "Рабочие файлы",
     restoreIncomplete: "Версия неполна или файлы недоступны. Выберите другую версию.",
     restoreWrite: "Не удалось записать версию. Проверьте свободное место и права доступа.",
     restoreRollback: "Откат не завершён. Файлы для восстановления оставлены в .hooklog/restore-*. См. .hooklog/errors.log.",
@@ -523,6 +532,15 @@ const I18N = {
     export: "Export as a file", exportTitle: "Export as one file", exportBtn: "Download", exportFormat: "Format", exportVersion: "Version", exportHtml: "Page (one HTML file)", exportZip: "Archive (zip)", exported: "Downloaded %s", exportedNote: "Downloaded %s (%s)",
     fTitle: "Title", fDesc: "Description", fProjectPath: "Project folder (empty: no project)", editTitle: "Title, description and project", delTitle: "Delete from the archive?",
     delText: "“%s” will disappear from the gallery and collections. The archive will lose the current files and all versions. Without Git or a commit, there may be no recoverable copy. Git history can only contain changes that were committed. Processing the source again may recreate the item if the source is still available.", delBtn: "Delete",
+    zipMode: "ZIP contents", shareZip: "For sharing", contextZip: "With context",
+    zipDetail: "For sharing includes source files without generated viewers and a short README without the request, original path, URL or session ID. With context adds the source and saved request to the README when available. Original files may contain personal data and metadata.",
+    noSnapshot: "Snapshot folder is missing.",
+    checkFiles: "Check files", check_verified: "Verified", check_problem: "Problem detected", check_unknown: "Insufficient evidence",
+    check_missing: "Missing", check_changed: "Changed", check_added: "Added", check_available: "Available to read",
+    checkScope: "Checked source paths, sizes and SHA-256.", checkLegacy: "Only known paths checked. Original checksums are unavailable.",
+    checkLimit: "Local sources only. Page behavior and external links are untested.",
+    checkWorking: "Working files compared with v%s", checkUnavailable: "Comparison unavailable", checkSame: "Identical",
+    savedZip: "Download saved v%s (ZIP)", workingZip: "Download working files (ZIP)", workingFiles: "Working files",
     restoreIncomplete: "This version is incomplete or unreadable. Choose another version.",
     restoreWrite: "Could not write the version. Check disk space and permissions.",
     restoreRollback: "Rollback failed. Recovery files remain in .hooklog/restore-*. See .hooklog/errors.log.",
@@ -793,6 +811,7 @@ function renderDrawer() {
       <ol class="tl t-${it.type}">${vs.map(v => `<li class="${S.pick.includes(v.n) ? "picked" : ""}"><div class="vh"><span class="vn">v${v.n}</span><span class="vl">${esc(v.label || (v.n === cur.n ? t("current") : t("noLabel")))}</span>${v.mark ? `<span class="mk-chip mk-${v.mark}">${ic(v.mark === "chosen" ? "check" : "x")}${t(v.mark === "chosen" ? "markChosen" : "markRejected")}</span>` : ""}</div>
         <small>${esc(v.at)}${sumText(it, v) ? ", " + esc(sumText(it, v)) : ""}</small>
         ${v.request ? `<p class="rq"${v.session ? ` title="${esc(v.session)}"` : ""}>${esc(v.request)}</p>` : ""}
+        ${LIVE ? `<button class="btn sm" style="justify-self:start" type="button" data-act="check" data-check="${v.n}">${t("checkFiles")}</button>` : ""}
         <span class="va">${ia("ext", t("openV", v.n), verUrl(it, v), "sm ghost")}${LIVE ? ["chosen", "rejected"].map(k => ib(k === "chosen" ? "check" : "x", v.mark === k ? t("markClear") : t(k === "chosen" ? "markSet" : "markRejectSet"), `data-act="mark" data-n="${v.n}" data-mark="${v.mark === k ? "" : k}"`, "sm ghost" + (v.mark === k ? ` mk-${k} on` : ""))).join("") : ""}${v.n > 1 ? ib("compare", t("compareWith", v.n - 1), `data-cmp="${v.n - 1}|${v.n}"`, "sm ghost") : ""}${LIVE && v.n !== cur.n ? ib("restore", t("restoreV", v.n), `data-restore="${v.n}"`, "sm ghost") : ""}${it.versions.length > 2 ? `<label class="cb" data-tip="${t("pickTip")}"><input type="checkbox" data-pickv="${v.n}" ${S.pick.includes(v.n) ? "checked" : ""} aria-label="${t("pickV", v.n)}"><span class="box">${ic("check")}</span></label>` : ""}</span></li>`).join("")}</ol></div>` : ""}
   </div>`;
   dr.hidden = false; scrim.hidden = false;
@@ -891,7 +910,7 @@ document.addEventListener("click", e => {
       openItem(it.dir);
       openCompare(it.dir, action.dataset.versionCompare, it.versions.at(-1).n);
     } else {
-      downloadVersion(it, "zip", action.dataset.versionCopy).catch(ex => toastErr(t("failed", ex.message)));
+      zipDialog(it, action.dataset.versionCopy);
     }
     return;
   }
@@ -987,8 +1006,17 @@ function dialog({title, body = "", ok, danger = false, cancel = true, submit}) {
   if (first) first.focus();
   return dlg;
 }
-async function downloadVersion(it, format, version) {
+function zipOptions() {
+  return `<label class="f">${t("zipMode")}<select name="mode"><option value="share">${t("shareZip")}</option><option value="context">${t("contextZip")}</option></select></label><p>${t("zipDetail")}</p>`;
+}
+function zipDialog(it, n) {
+  dialog({title: t("getZip") + " · " + (n ? "v" + n : t("workingFiles")), body: zipOptions(), ok: t("exportBtn"),
+    submit: fd => downloadVersion(it, "zip", n, fd.get("mode") === "share")});
+}
+async function downloadVersion(it, format, version, sharing = false) {
+
   const qs = new URLSearchParams({format}); if (version) qs.set("version", version);
+  if (sharing) qs.set("sharing", "1");
   const r = await fetch(LIVE.api + "export/" + encodeURIComponent(it.dir) + "?" + qs, {headers: {"X-Artikeep-Token": LIVE.token}});
   if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) {} throw new Error(j.error || String(r.status)); }
   const name = decodeURIComponent(r.headers.get("X-Artikeep-Export-Name") || it.dir + "." + format), notes = decodeURIComponent(r.headers.get("X-Artikeep-Notes") || "");
@@ -996,10 +1024,40 @@ async function downloadVersion(it, format, version) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   toast(notes ? t("exportedNote", name, notes) : t("exported", name));
 }
+async function checkRevision(it, n) {
+  const r = await api("verify/" + encodeURIComponent(it.dir) + "?version=" + n);
+  const w = r.working;
+  const paths = (obj, keys) => keys.filter(k => obj[k]?.length)
+    .map(k => `<p><b>${t("check_" + k)}</b></p><pre>${esc(obj[k].join("\n"))}</pre>`).join("");
+  const keys = ["missing", "changed", "added"];
+  const changes = paths(w, keys);
+  const neighbor = it.versions.filter(v => Math.abs(v.n - n) === 1)
+    .map(v => `<button class="btn" type="button" data-neighbor="${v.n}">${t("checkFiles")} · v${v.n}</button>`).join("");
+  const dlg = dialog({title: "v" + n + " · " + t("check_" + r.status),
+    body: `<p>${t(r.scope === "paths" ? "checkLegacy" : "checkScope")}</p>
+      ${r.limitations.includes("snapshot_missing") ? "<p>" + t("noSnapshot") + "</p>" : ""}
+      ${r.limitations.includes("unreadable") ? "<p>" + t("restoreIncomplete") + "</p>" : ""}
+      ${paths(r, keys.concat("available"))}
+      <p>${t("checkLimit")}</p>
+      <h3>${t("checkWorking", w.compared_to)}</h3>
+      ${changes || "<p>" + t(w.unavailable ? "checkUnavailable" : "checkSame") + "</p>"}
+      <div class="row">${r.status === "problem" ? neighbor : `<button type="button" class="btn solid" data-saved>${t("savedZip", n)}</button>`}
+      <button type="button" class="btn" data-working>${t("workingZip")}</button></div>`});
+  for (const btn of dlg.querySelectorAll("[data-neighbor]")) btn.onclick = () => {
+    dlg.close();
+    checkRevision(it, +btn.dataset.neighbor).catch(ex => toastErr(ex.message));
+  };
+  for (const btn of dlg.querySelectorAll("[data-saved],[data-working]")) btn.onclick = () => {
+    dlg.close();
+    zipDialog(it, btn.hasAttribute("data-saved") ? n : null);
+  };
+}
 function liveAction(el) {
   const it = items.find(i => i.dir === S.open); if (!it) return;
   const post = (action, body = {}) => api(`item/${encodeURIComponent(it.dir)}/${action}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-  if (el.dataset.restore) {
+  if (el.dataset.check) {
+    checkRevision(it, +el.dataset.check).catch(ex => toastErr(ex.message));
+  } else if (el.dataset.restore) {
     const n = +el.dataset.restore;
     dialog({title: t("restoreTitle", n), body: `<p>${t("restoreText")}</p>`, ok: t("restoreBtn"),
       submit: async () => { const r = await post("restore", {n}); await refresh(true); toast(r.note === "unchanged" ? t("unchanged") : t("restored", n)); }});
@@ -1008,13 +1066,15 @@ function liveAction(el) {
       body: `<label class="f">${t("fTitle")}<input type="text" name="title" required value="${esc(it.title)}"></label><label class="f">${t("fDesc")}<textarea name="description">${esc(it.desc)}</textarea></label><label class="f">${t("fProjectPath")}<input type="text" name="project" placeholder="/path/to/repository" value="${esc(it.projectPath)}"></label>`,
       submit: async fd => { await post("edit", {title: fd.get("title"), description: fd.get("description"), project: fd.get("project")}); await refresh(true); toast(t("saved")); }});
   } else if (el.dataset.act === "export") {
-    const cur = it.versions.length ? it.versions[it.versions.length - 1].n : 0;
-    dialog({title: t("exportTitle"), ok: t("exportBtn"),
+
+    const dlg = dialog({title: t("exportTitle"), ok: t("exportBtn"),
       body: `<label class="f">${t("exportFormat")}<select name="format"><option value="html">${t("exportHtml")}</option><option value="zip">${t("exportZip")}</option><option value="pdf">PDF</option></select></label>`
-        + (it.versions.length > 1 ? `<label class="f">${t("exportVersion")}<select name="version">${it.versions.slice().reverse().map(v => `<option value="${v.n}">v${v.n}, ${esc(v.at)}${v.n === cur ? " (" + t("current").toLowerCase() + ")" : ""}</option>`).join("")}</select></label>` : ""),
+        + `<div data-zip hidden>${zipOptions()}</div>`
+        + (it.versions.length ? `<label class="f">${t("exportVersion")}<select name="version"><option value="">${t("workingFiles")}</option>${it.versions.slice().reverse().map(v => `<option value="${v.n}">v${v.n}, ${esc(v.at)}</option>`).join("")}</select></label>` : ""),
       submit: async fd => {
-        await downloadVersion(it, fd.get("format"), fd.get("version"));
+        await downloadVersion(it, fd.get("format"), fd.get("version"), fd.get("format") === "zip" && fd.get("mode") === "share");
       }});
+    dlg.querySelector("[name=format]").onchange = e => { dlg.querySelector("[data-zip]").hidden = e.target.value !== "zip"; };
   } else if (el.dataset.act === "collect") {
     const names = [...new Set(items.flatMap(i => i.collections))].filter(n => !it.collections.includes(n)).sort();
     dialog({title: t("collectTitle"), ok: t("save"),

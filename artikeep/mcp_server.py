@@ -1,6 +1,6 @@
 """MCP server over stdio: lets any agent find and read what the archive keeps.
 
-Tools: search_artifacts, read_artifact, list_versions, diff_versions, restore_artifact, and — only when
+Tools: search_artifacts, verify_artifact, read_artifact, list_versions, diff_versions, restore_artifact, and — only when
 enabled with --allow-save or "mcp_save": true — save_artifact.
 
 Scope: by default an agent sees only items made in the repository it works in
@@ -64,10 +64,15 @@ class Server:
                             "(visible text for pages unless raw=true). Optionally an older version or another file.",
              "inputSchema": {"type": "object", "required": ["id"], "properties": {
                  "id": id_prop,
-                 "version": {"type": "integer", "description": "Version number; default the newest."},
+                 "version": {"type": "integer", "description": "Version number; default the working files."},
                  "file": {"type": "string", "description": "Path inside the item; default its main file."},
                  "raw": {"type": "boolean", "default": False, "description": "Return source instead of visible text."},
                  "max_chars": {"type": "integer", "minimum": 500, "maximum": 200000, "default": 20000}}}},
+            {"name": "verify_artifact", "annotations": ro,
+             "description": "Check local sources of a saved revision. Returns verified, problem or unknown, "
+                            "paths, limitations and separate working differences. " + self._scope_note(),
+             "inputSchema": {"type": "object", "required": ["id", "version"], "properties": {
+                 "id": id_prop, "version": {"type": "integer", "minimum": 1}}}},
             {"name": "list_versions", "annotations": ro,
              "description": "Versions of an archived item with time, label, size of each change and the user request that led to it.",
              "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": id_prop}}},
@@ -117,6 +122,14 @@ class Server:
             if not hits:
                 return "No archived items match. " + self._scope_note()
             return DATA_NOTE + "\n" + json.dumps(hits, ensure_ascii=False, indent=1)
+        if name == "verify_artifact":
+            from artikeep.verify import verify
+            try:
+                _, entry = self._find(st.load(), str(args.get("id") or ""))
+            except ValueError:
+                raise ValueError("Item unavailable in this scope") from None
+            report = verify(st, entry, args.get("version"))
+            return DATA_NOTE + "\n" + json.dumps(report, ensure_ascii=False)
         if name not in ("read_artifact", "list_versions", "diff_versions", "restore_artifact"):
             raise ValueError("unknown tool %s" % name + (" (saving is off: start the server with --allow-save)" if name == "save_artifact" else ""))
         m = st.load()
@@ -124,7 +137,7 @@ class Server:
         d = st.item_dir(e)
         vs = e.get("versions") or []
         if name == "restore_artifact":
-            info = st.restore_files(key, e, int(args["version"]) if args.get("version") else None, args.get("to"))
+            info = st.restore_files(key, e, args.get("version"), args.get("to"))
             return DATA_NOTE + "\n" + json.dumps(info, ensure_ascii=False, indent=1)
         if name == "list_versions":
             rows = [{"n": v["n"], "at": v["at"], "label": v.get("label"), "request": v.get("request"),
@@ -147,15 +160,15 @@ class Server:
             return DATA_NOTE + "\n" + json.dumps(dict(diff, id=e["dir"], **{"from": frm, "to": to}), ensure_ascii=False, indent=1)
         if name == "read_artifact":
             base = d
-            if args.get("version"):
-                v = next((v for v in vs if v["n"] == int(args["version"])), None)
-                if not v:
-                    raise ValueError("versions are numbered 1..%d" % len(vs))
-                base = d / v["dir"]
+            main = e.get("main")
+            if "version" in args:
+                from artikeep.verify import selected
+                base, sources, _ = selected(st, e, args["version"])
+                main = vs[args["version"] - 1].get("main") or (main if main in sources else None)
             files = sorted(str(f.relative_to(base)) for f in base.rglob("*") if f.is_file()
                            and f.relative_to(base).parts[0] not in ("versions", "_vendor")
                            and f.name not in ("_thumb.jpg", "index.offline.html", "docs-ops.jsonl"))
-            rel = args.get("file") or e.get("main") or ("index.html" if "index.html" in files else (files[0] if files else None))
+            rel = args.get("file") or main or ("index.html" if "index.html" in files else (files[0] if files else None))
             meta = {"id": e["dir"], "title": e.get("title"), "agent": agent_of(e), "project": e.get("project"),
                     "origin": e.get("url") or e.get("origin") or key, "created": e.get("created"),
                     "updated": e.get("updated"), "versions": len(vs), "files": files[:200],
@@ -182,7 +195,7 @@ class Server:
                     limit = int(args.get("max_chars") or 20000)
                     body = raw[:limit] + ("\n… [%d more characters]" % (len(raw) - limit) if len(raw) > limit else "")
                 elif target.suffix.lower() in TEXT_SUFFIXES or target.name.startswith("doc-"):
-                    raw = target.read_text(encoding="utf-8", errors="replace")
+                    raw = target.read_bytes().decode("utf-8", errors="replace")
                     if not args.get("raw") and target.suffix.lower() in (".html", ".htm"):
                         lines = version_text(target.parent).get(target.name) or []
                         raw = "\n".join(lines) if lines else raw
@@ -240,6 +253,8 @@ class Server:
                 try:
                     text = self.save(args) if name == "save_artifact" and self.allow_save else self.call(name, args)
                     result = {"content": [{"type": "text", "text": text}], "isError": False}
+                    if name == "verify_artifact":
+                        result["structuredContent"] = json.loads(text.split("\n", 1)[1])
                 except Exception as ex:
                     result = {"content": [{"type": "text", "text": "Error: %s" % ex}], "isError": True}
             elif method in ("resources/list", "prompts/list"):

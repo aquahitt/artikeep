@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.0 — 2026-12-26
+
+### Added
+
+- Check a saved revision with `artikeep verify ID --version N`, the MCP tool
+  `verify_artifact` or **Check files** in the live gallery. New snapshots record
+  sizes and SHA-256 digests. Older ones show when evidence is insufficient.
+  Working edits appear separately (#59, #61, #62).
+- Choose **For sharing** or **With context** before downloading a ZIP. Use
+  `--format zip --sharing` on the CLI to leave provenance and generated viewers
+  out. Original files may still contain private information (#63).
+
+### Fixed
+
+- Explicit version numbers now select the saved snapshot even for the newest
+  version. Known damage blocks the operation. To copy remaining files when some
+  are missing, use `artikeep restore ID --version N --partial --to NEW_DIR` (#60).
+
 ## 0.8.1 — 2026-12-26
 
 ### Fixed

@@ -23,12 +23,13 @@ import traceback
 from pathlib import Path
 
 from artikeep import config, provenance
+from artikeep.verify import inventory, selected
 from artikeep.util import now_iso, project_arg, slugify, title_of, write_bytes
 from artikeep.viewers import CANVAS_MARKS, DOC_MARKS, REACT_MARKS
 
 AGENTS = ("claude-code", "codex", "opencode", "claude-desktop", "chatgpt", "claude-ai", "import", "mcp")
 GITIGNORE = [".hooklog/", ".cache/", "*.tmp", ".DS_Store"]
-VERSION_SKIP_DIRS = {"versions", "_vendor", "server"}
+VERSION_SKIP_DIRS = {"versions", "_vendor", "server", ".cache"}
 VERSION_SKIP_FILES = {"index.offline.html", "docs-ops.jsonl", "_thumb.jpg"}
 RESTORE_MARK = ".artikeep-restore.json"
 VIEWER_MARKS = CANVAS_MARKS + DOC_MARKS + REACT_MARKS
@@ -74,6 +75,16 @@ def _validate_manifest(m):
                     or not isinstance(v.get("at"), str) or not isinstance(v.get("changed", []), list)
                     or not all(isinstance(x, str) for x in v.get("changed", []))):
                 raise ManifestError("invalid version record")
+            sources = v.get("sources", {})
+            if not isinstance(sources, dict) or not all(
+                    isinstance(x, dict) and type(x.get("size")) is int and isinstance(x.get("sha256"), str)
+                    for x in sources.values()):
+                raise ManifestError("invalid source inventory")
+            if "main" in v and (not isinstance(v["main"], str) or v["main"] not in sources):
+                raise ManifestError("invalid snapshot main file")
+            legacy = v.get("legacy_paths", [])
+            if not isinstance(legacy, list) or not all(isinstance(x, str) for x in legacy):
+                raise ManifestError("invalid legacy paths")
             seen.add(path)
 
 
@@ -226,7 +237,7 @@ class Store:
                 rel = f.relative_to(item)
                 if rel.parts[0] in VERSION_SKIP_DIRS or name in VERSION_SKIP_FILES:
                     continue
-                if not f.is_file():
+                if f.is_symlink() or not f.is_file():
                     raise OSError("Cannot read archive file: %s" % f)
                 data = f.read_bytes()
                 if name == "index.html":
@@ -250,10 +261,10 @@ class Store:
             before = self.version_files(prev) if prev.exists() else {}
             if before == files:
                 return None
-        return self._freeze(item, versions, files, before, at, label, prov)
+        return self._freeze(item, versions, files, before, at, label, prov, entry.get("main"))
 
     @staticmethod
-    def _freeze(item, versions, files, before, at, label, prov):
+    def _freeze(item, versions, files, before, at, label, prov, main):
         n = len(versions) + 1
         vdir = "versions/%03d-%s" % (n, at[:16].replace(":", "").replace("-", ""))
         for rel, data in files.items():
@@ -261,7 +272,11 @@ class Store:
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(data)
         changed = sorted(k for k in files if before.get(k) != files[k]) + sorted("-" + k for k in before if k not in files)
-        versions.append({"n": n, "at": at[:19], "label": label, "dir": vdir, "changed": changed, **(prov or {})})
+        record = {"n": n, "at": at[:19], "label": label, "dir": vdir, "changed": changed,
+                  "sources": inventory(files), **(prov or {})}
+        if main in files:
+            record["main"] = main
+        versions.append(record)
         return vdir
 
     # ------------------------------------------------------------ generic save
@@ -371,25 +386,13 @@ class Store:
             _, e = self.find(m, folder)
             versions = e.get("versions") or []
             item = self.item_dir(e)
-            expected = set()
-            for v in versions:
-                # A missing change list breaks the chain of evidence for older paths.
-                if "changed" not in v:
-                    expected.clear()
-                for change in v.get("changed", []):
-                    if change.startswith("-"):
-                        expected.discard(change[1:])
-                    else:
-                        expected.add(change)
-                if v["n"] == n:
-                    break
-            else:
+            if not 1 <= n <= len(versions):
                 raise KeyError("version %s" % n)
-
             try:
-                files = self.version_files(item / v["dir"])
-                if not files or expected.difference(files):
-                    raise RestoreIncomplete("The selected snapshot is empty or missing required files.")
+                _, files, _ = selected(self, e, n)
+            except ValueError as exc:
+                raise RestoreIncomplete(str(exc)) from exc
+            try:
                 if files == self.version_files(item):
                     return None
                 previous = self.version_files(item / versions[-1]["dir"])
@@ -407,7 +410,10 @@ class Store:
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_bytes(data)
                 when = now_iso()
-                vdir = self._freeze(stage, versions, files, previous, when, "restored v%d" % n, None)
+                main = versions[n - 1].get("main") or e.get("main")
+                if main in files:
+                    e["main"] = main
+                vdir = self._freeze(stage, versions, files, previous, when, "restored v%d" % n, None, main)
                 if (item / vdir).exists():
                     raise OSError("New version directory already exists")
 
@@ -436,7 +442,7 @@ class Store:
                 if not preserve:
                     shutil.rmtree(stage, ignore_errors=True)
 
-    def restore_files(self, key: str, e: dict, n: int | None = None, dest=None) -> dict:
+    def restore_files(self, key: str, e: dict, n: int | None = None, dest=None, *, partial=False) -> dict:
         """Copy the files of version n (default the newest) into a folder an agent can publish from.
 
         The folder is `dest`, which must be new or empty, or a fresh folder in .cache/restore/. A marker file
@@ -444,19 +450,24 @@ class Store:
         publish hook reads it). Returns what the caller needs to publish them."""
         versions = e.get("versions") or []
         item = self.item_dir(e)
-        if versions:
-            v = next((v for v in versions if v["n"] == n), None) if n else versions[-1]
-            if not v:
-                raise ValueError("versions are numbered 1..%d" % len(versions))
-            n, src = v["n"], item / v["dir"]
+        missing = []
+        if partial and n is None:
+            raise ValueError("--partial requires --version N")
+        if versions or n is not None:
+            n = versions[-1]["n"] if n is None else n
+            _, files, report = selected(self, e, n, partial=partial)
+            missing = report["missing"]
         else:
-            n, src = 0, item
-        files = self.version_files(src)
+            n, files = 0, self.version_files(item)
         if not files:
             raise ValueError("item %s has no files to restore" % e["dir"])
         temporary = not dest
         if dest:
             dest = Path(dest).expanduser().resolve()
+            if dest == self.items.resolve() or self.items.resolve() in dest.parents:
+                raise ValueError("choose a destination outside the archived items")
+            if missing and dest.exists():
+                raise ValueError("partial copies require a new folder")
             if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
                 raise ValueError("%s exists and is not empty: name a new folder" % dest)
         else:
@@ -464,10 +475,20 @@ class Store:
             root.mkdir(parents=True, exist_ok=True)
             dest = Path(tempfile.mkdtemp(prefix="%s-v%d-" % (e["dir"], n), dir=root))
         for rel, data in files.items():
-            write_bytes(dest / rel, data)
-        (dest / RESTORE_MARK).write_text(json.dumps({"key": key, "dir": e["dir"], "version": n}), encoding="utf-8")
+            target = dest / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        marker = {"key": key, "dir": e["dir"], "version": n}
+        if missing:
+            marker["missing"] = missing
+        (dest / RESTORE_MARK).write_text(json.dumps(marker), encoding="utf-8")
+        main = versions[n - 1].get("main") if versions else None
         out = {"id": e["dir"], "title": e.get("title"), "version": n, "folder": str(dest),
-               "files": sorted(files), "main": e.get("main") or "index.html"}
+               "files": sorted(files), "main": main or e.get("main") or "index.html"}
+        if missing:
+            out["missing"] = missing
+            out["publish"] = "Partial copy. Missing: " + ", ".join(missing)
+            return out
         names = sorted(files)
         if e.get("type_url"):
             entry = next((f for f in names if f.endswith("canvas.json")), names[0])

@@ -169,6 +169,30 @@ class ServerTest(TempArchive):
         agents = sorted(e["agent"] for e in self.manifest()["items"].values())
         self.assertEqual(agents, ["claude-ai", "codex", "import"])
 
+    def test_verify_and_invalid_selectors(self):
+        for action in ("verify", "export"):
+            url = "%s/api/%s/%s?format=zip&version=" % (self.B, action, self.e1["dir"])
+            self.assertEqual(self.req(url + "2")[0], 403)
+            for bad in ("", "0", "-1", "1&version=2", "abc", "99"):
+                with self.subTest(action=action, version=bad):
+                    self.assertEqual(self.req(url + bad, headers=self.H)[0], 400)
+        code, body = self.req(self.B + "/api/verify/" + self.e1["dir"] + "?version=2", headers=self.H)
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)["status"], "verified")
+
+    def test_numbered_zip(self):
+        import io
+        import zipfile
+        item = self.store.item_dir(self.e1)
+        approved = (item / "index.html").read_bytes()
+        (item / "index.html").write_bytes(b"local")
+        url = "%s/api/export/%s?format=zip&version=2" % (self.B, self.e1["dir"])
+        code, data = self.req(url, headers=self.H)
+        self.assertEqual(code, 200)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self.assertEqual(z.read(next(x for x in z.namelist() if x.endswith("/index.html"))), approved)
+        self.assertEqual((item / "index.html").read_bytes(), b"local")
+
     def test_export_download(self):
         d = self.e1["dir"]
         code, _ = self.req("%s/api/export/%s" % (self.B, d))
