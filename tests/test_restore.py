@@ -86,6 +86,9 @@ class RestoreTest(TempArchive):
             self.assertEqual(items[url]["dir"], e["dir"])
             self.assertEqual(items[url]["versions"][-1]["label"], "republished from v1")
         self.assertEqual(items[third]["former_urls"], [OLD, NEW])
+        from artikeep.gallery import gallery_data
+        item, = gallery_data(self.store, self.manifest())["items"]
+        self.assertCountEqual(item["links"], [OLD, NEW, third])
 
     def test_default_paths_and_temporary_notice(self):
         from artikeep.mcp_server import Server

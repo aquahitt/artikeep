@@ -15,7 +15,7 @@ import shutil
 from pathlib import Path
 
 from artikeep import collections
-from artikeep.store import VERSION_SKIP_DIRS, VERSION_SKIP_FILES, Store
+from artikeep.store import VERSION_SKIP_DIRS, VERSION_SKIP_FILES, Store, web_links
 
 
 class MergeError(Exception):
@@ -144,15 +144,14 @@ def run(store: Store, folders: list) -> dict:
         merged["updated"] = newest.get("updated") or merged.get("updated")
         merged["created"] = min((e.get("created") or "" for _, e in items if e.get("created")), default=merged.get("created"))
         keys = [k for k, _ in items]
-        former = []
-        for k, e in items:
-            former += [u for u in e.get("former_urls", []) if u not in former]
-        former += [k for k in keys if k != p["key"] and k not in former and k.startswith("http")]
-        merged["former_urls"] = [u for u in former if u != p["key"]]
+        current = p["key"] if p["key"].startswith(("http://", "https://")) else newest.get("url")
+        if current:
+            merged["url"] = current
+        links = [link for _, e in items for link in e.get("former_urls", [])]
+        links.extend(link for k, e in items for link in web_links(k, e))
+        merged["former_urls"] = [link for link in dict.fromkeys(links) if link != merged.get("url")]
         if not merged["former_urls"]:
             merged.pop("former_urls")
-        if p["key"].startswith("http"):
-            merged["url"] = p["key"]
         if any(e.get("star") for _, e in items):
             merged["star"] = True
         for _, e in items:

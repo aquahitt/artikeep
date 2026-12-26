@@ -2,6 +2,7 @@
 
   artikeep init [PATH]                  create an archive (git repo) and remember it
   artikeep install [--agents …]         wire hooks + MCP into Claude Code, Codex, Claude Desktop
+  artikeep codex-summary [--project PATH]  last Codex capture for this project
   artikeep doctor                       check that capture works on this machine
   artikeep open                         open the gallery in the browser (static file)
   artikeep serve [--port N] [--open]    the gallery as a local app: full-text search, live, actions
@@ -105,6 +106,8 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--uninstall", action="store_true")
 
+    p = sub.add_parser("codex-summary", help="last observed Codex session in this project")
+    p.add_argument("--project", default=".", help="project directory (default: current directory)")
     sub.add_parser("doctor", help="check that capture works")
     sub.add_parser("open", help="open the gallery")
 
@@ -210,6 +213,14 @@ def main(argv=None) -> int:
     if a.cmd == "install":
         from artikeep import install
         return install.run(store, a)
+    if a.cmd == "codex-summary":
+        from artikeep.adapters import codex_summary
+        try:
+            codex_summary.show(store, a.project)
+        except (ValueError, OSError) as ex:
+            print("codex-summary: %s" % ex, file=sys.stderr)
+            return 1
+        return 0
     if a.cmd == "doctor":
         from artikeep import install
         return install.doctor(store)

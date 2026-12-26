@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 — 2026-12-26
+
+### Added
+
+- Run `artikeep codex-summary` in a project to check the last observed Codex session.
+  See how many paths were saved, unchanged, skipped or failed, why a file was missed
+  and how to keep it manually. The summary stays in the local cache (#50).
+- Paste a complete HTTP or HTTPS link into the static or live gallery. Search checks
+  current, original and previous links locally, keeps the active filters and shows
+  every matching item. Merging items preserves their web links (#51).
+
 ## 0.7.0 — 2026-12-26
 
 ### Added

@@ -107,76 +107,99 @@ class Rollout:
             self.mentioned.setdefault(path, ts)
 
 
-def candidates(r: Rollout, exts) -> dict:
-    """{abs path: (timestamp, bytes)} worth archiving from this rollout."""
-    out = {}
-    exts = {e.lower() for e in exts}
-
-    def consider(path: str, ts: str, content=None, any_ext=False):
-        p = Path(path)
-        if SKIP_PARTS & set(p.parts):
-            return
-        if not any_ext and p.suffix.lower() not in exts:
-            return
-        data = None
-        if p.is_file():
-            if p.stat().st_size > MAX_BYTES or git_tracked(p):
-                return
-            data = p.read_bytes()
-        elif content is not None:
-            data = content.encode("utf-8")  # the file is gone, the transcript kept it
-        if data:
-            out[str(p)] = (ts, data)
-
-    for path, ch in r.changed.items():
-        consider(path, ch["at"], ch.get("content"))
-    for path, ts in r.mentioned.items():
-        if path not in out:
-            consider(path, ts)
+def candidates(r: Rollout):
+    """Combine change, mention and visualization events before inspecting any file."""
+    paths = {str(Path(src)): (ts, None, False) for src, ts in r.mentioned.items()}
+    for src, change in r.changed.items():
+        paths[str(Path(src))] = (change["at"], change.get("content"), False)
     for d in r.vis_dirs:
         if d.is_dir():
-            for f in sorted(d.rglob("*")):
-                if f.is_file():
-                    ts = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(f.stat().st_mtime))
-                    consider(str(f), ts, any_ext=True)
-    return out
+            for p in sorted(d.rglob("*")):
+                if p.is_file():
+                    ts = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(p.stat().st_mtime))
+                    paths[str(p)] = (ts, None, True)
+    return paths
 
 
-def archive_rollout(store: Store, path: Path) -> int:
-    return archive_session(store, Rollout(path))
+def archive_rollout(store: Store, path: Path, cwd=None) -> int:
+    stamp = path.stat().st_mtime_ns
+    rollout = Rollout(path)
+    rollout.cwd = rollout.cwd or cwd
+    return archive_session(store, rollout, stamp=stamp)
 
 
-def archive_session(store: Store, r, agent: str = "codex") -> int:
-    """Archive the deliverables of one session. `r` has the attributes of Rollout: session, cwd,
-    changed, mentioned, vis_dirs and request_before(ts). Other agents build one from their own logs."""
-    found = candidates(r, store.settings.get("codex_extensions") or [])
-    if not found:
-        return 0
-    m = store.load()
-    project = project_root(r.cwd) if r.cwd else None
-    saved = 0
-    for src, (ts, data) in sorted(found.items()):
-        if str(store.root) in src:
-            continue
-        key = "%s:%s" % (agent, src)
-        p = Path(src)
-        rel = "index.html" if p.suffix.lower() in (".html", ".htm") else p.name
-        files = {rel: data}
-        if p.suffix.lower() in (".html", ".htm", ".md", ".svg"):
-            for ref, blob in local_refs(p, data).items():
-                files.setdefault(ref, blob)  # images and styles the document shows
-        h = hashlib.sha256()
-        for name in sorted(files):
-            h.update(name.encode() + b"\0" + files[name])
-        digest = h.hexdigest()
-        if (m["items"].get(key) or {}).get("sha256") == digest:
-            continue
+def _capture(store, r, agent, project, items, src, ts, content, any_ext):
+    p = Path(src)
+    if SKIP_PARTS.intersection(p.parts):
+        return "skipped: excluded folder"
+    if not any_ext and p.suffix.lower() not in {e.lower() for e in store.settings.get("codex_extensions") or []}:
+        return "skipped: excluded extension"
+    if p.resolve().is_relative_to(store.root.resolve()):
+        return "skipped: archive path"
+    if git_tracked(p):
+        return "skipped: tracked by git"
+    if p.is_file():
+        if p.stat().st_size > MAX_BYTES:
+            return "skipped: over 20 MiB"
+        data = p.read_bytes()
+    elif content is not None:
+        data = content.encode("utf-8")
+    else:
+        return "skipped: missing source"
+    if not data:
+        return "skipped: empty file"
+    if len(data) > MAX_BYTES:
+        return "skipped: over 20 MiB"
+    key = "%s:%s" % (agent, src)
+    rel = "index.html" if p.suffix.lower() in (".html", ".htm") else p.name
+    files = {rel: data}
+    if p.suffix.lower() in (".html", ".htm", ".md", ".svg"):
+        for ref, blob in local_refs(p, data).items():
+            files.setdefault(ref, blob)
+    h = hashlib.sha256()
+    for name in sorted(files):
+        h.update(name.encode() + b"\0" + files[name])
+    digest = h.hexdigest()
+    if (items.get(key) or {}).get("sha256") == digest:
+        return "unchanged"
+    try:
         _, vdir = store.save_item(
             key, files, agent=agent, title=title_of(p, data), main=rel, project=project,
             origin=src, when=ts or now_iso(), session=r.session, extra={"sha256": digest},
             request=r.request_before(ts),
         )
-        saved += 1 if vdir else 0
+    except Exception:
+        if agent != "codex":
+            raise
+        store.error("codex write")
+        return "failed: archive write failed"
+    return "saved" if vdir else "unchanged"
+
+
+def archive_session(store: Store, r, agent: str = "codex", stamp=None) -> int:
+    """The opencode adapter supplies its own session and does not record a Codex summary."""
+    project = project_root(r.cwd) if r.cwd else None
+    items = store.load()["items"]
+    outcomes = {}
+    for src, details in sorted(candidates(r).items()):
+        try:
+            outcomes[src] = _capture(store, r, agent, project, items, src, *details)
+        except Exception:
+            if agent != "codex":
+                raise
+            store.error("codex read")
+            outcomes[src] = "failed: source read failed"
+    saved = list(outcomes.values()).count("saved")
+    if stamp is not None:
+        from artikeep.adapters import codex_summary
+        try:
+            sid = r.session or hashlib.sha256(str(r.path).encode()).hexdigest()
+            codex_summary.record(store, project, sid, stamp, outcomes)
+        except OSError:
+            store.error("codex summary")
+        if any(status.startswith("failed:") for status in outcomes.values()):
+            from artikeep.notify import notify
+            notify(store, "codex", "artikeep: some files could not be saved. Check artikeep codex-summary.")
     return saved
 
 
@@ -196,8 +219,13 @@ def cmd_stop(store: Store, payload: dict) -> None:
     store.log_payload("codex-stop", {k: payload.get(k) for k in ("session_id", "transcript_path", "cwd", "turn_id")})
     try:
         path = find_rollout(payload)
-        if path and archive_rollout(store, path):
-            store.kick()
+        if path:
+            if archive_rollout(store, path, payload.get("cwd")):
+                store.kick()
+        elif payload.get("cwd"):
+            from artikeep.adapters import codex_summary
+            codex_summary.record(store, project_root(payload["cwd"]), payload.get("session_id") or "unknown",
+                                 time.time_ns(), None)
     except Exception:
         store.error("codex stop")
         from artikeep.notify import notify

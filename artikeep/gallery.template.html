@@ -107,6 +107,7 @@ dialog.dlg::backdrop{background:var(--scrim)}
 .dlg .msg{color:var(--missing);font-size:13px}
 .btn.danger{border-color:var(--missing);background:var(--missing);color:#fff}
 .drop{position:fixed;inset:12px;z-index:70;border:2px dashed var(--canvas);border-radius:20px;background:color-mix(in srgb,var(--paper) 88%,transparent);display:grid;place-items:center;font-size:18px;font-weight:500;pointer-events:none}
+.link-match{grid-column:1/-1;overflow-wrap:anywhere;font-size:13px;color:var(--ink-2)}
 .history-note{color:var(--ink-2);font-size:13px;margin:0 0 16px}
 .history-match{position:relative;z-index:3;grid-column:1/-1;border-top:1px solid var(--line-2);padding:10px 0 4px;overflow-wrap:anywhere;font-size:13px;line-height:1.5}
 .history-match header{color:var(--ink-2);font-size:12px}
@@ -406,9 +407,10 @@ const D = JSON.parse(document.getElementById("data").textContent);
 /* ---------- language ---------- */
 const I18N = {
   ru: {
+    linkMatch: "Ссылка", linkMissing: "Ссылка не найдена среди выбранных записей.",
     allVersions: "Все версии", searchHistory: "Искать во всех версиях", matchRequest: "Запрос", matchTitle: "Заголовок", matchFile: "Файл", getZip: "Скачать ZIP",
     historyNote: "Поиск по тексту и запросам. Текст изображений, PDF и файлов Office не распознаётся.", searching: "Идёт поиск…",
-    title: "Архив артефактов", search: "Поиск", searchPh: "Название, текст, проект или номер задачи", clearSearch: "Очистить поиск",
+    title: "Архив артефактов", search: "Поиск", searchPh: "Название, текст, ссылка, проект или номер задачи", clearSearch: "Очистить поиск",
     keys: "Горячие клавиши", keysTip: "Горячие клавиши (?)", compareVersions: "Сравнение версий", close: "Закрыть",
     kSearch: "Поиск", kGrid: "Сетка", kList: "Список", kArrows: "Предыдущий и следующий артефакт в панели; в сравнении — соседняя пара версий",
     kC: "Сравнить первую и текущую версии открытого артефакта", kEsc: "Закрыть меню, сравнение, панель", kHelp: "Эта справка",
@@ -465,9 +467,10 @@ const I18N = {
     loading: "Проверяю…", unchanged: "Без изменений: эта версия уже текущая",
   },
   en: {
+    linkMatch: "Link", linkMissing: "Link not found in the selected items.",
     allVersions: "All versions", searchHistory: "Search all versions", matchRequest: "Request", matchTitle: "Title", matchFile: "File", getZip: "Get ZIP",
     historyNote: "Searches text and requests. Images, PDFs and Office files have no text extraction.", searching: "Searching…",
-    title: "Artifact archive", search: "Search", searchPh: "Title, text, project or issue number", clearSearch: "Clear search",
+    title: "Artifact archive", search: "Search", searchPh: "Title, text, link, project or issue number", clearSearch: "Clear search",
     keys: "Keyboard shortcuts", keysTip: "Keyboard shortcuts (?)", compareVersions: "Version comparison", close: "Close",
     kSearch: "Search", kGrid: "Grid", kList: "List", kArrows: "Previous and next item in the panel; in a comparison, the neighbouring pair of versions",
     kC: "Compare the first and current versions of the open item", kEsc: "Close a menu, the comparison, the panel", kHelp: "This help",
@@ -571,7 +574,7 @@ function loadState() {
   return st;
 }
 function saveUi() { try { localStorage.setItem("archive-ui", JSON.stringify({view: S.view, size: S.size, group: S.group, sort: S.sort})); } catch (e) {} }
-function setHash() { const p = new URLSearchParams(); if (S.open) p.set("a", S.open); if (S.q) p.set("q", S.q); history.replaceState(null, "", p.toString() ? "#" + p : location.pathname); }
+function setHash() { const p = new URLSearchParams(); if (S.open) p.set("a", S.open); if (S.q && !isLink(S.q)) p.set("q", S.q); history.replaceState(null, "", p.toString() ? "#" + p : location.pathname); }
 function toast(msg) { const el = document.getElementById("toast"); el.querySelector("span").textContent = msg; el.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { el.hidden = true; }, 1800); }
 async function copy(text, msg) {
   try { await navigator.clipboard.writeText(text); }
@@ -579,13 +582,16 @@ async function copy(text, msg) {
   toast(msg);
 }
 
+const isLink = q => /^https?:\/\//i.test(q);
 const haystack = it => (it.title + " " + it.desc + " " + it.project + " " + L.type[it.type] + " " + agentLabel(it.agent) + " " + it.issues.map(n => "#" + n + " " + n).join(" ") + " " + it.versions.map(v => v.label + " " + v.request).join(" ")).toLowerCase();
 const hasChosen = it => it.versions.some(v => v.mark === "chosen");
 const filtersOn = () => S.q || S.projects.length || S.agents.length || S.types.length || S.copies.length || S.issuesOnly || S.starredOnly || S.chosenOnly || S.colls.length;
 const facetVal = {projects: it => it.project, agents: it => it.agent, types: it => it.type, copies: it => it.status};
 function pass(it, ignore) {
   if (!S.service && it.service) return false;
-  if (S.q && !ftsHit(it) && (S.history || !haystack(it).includes(S.q.toLowerCase()))) return false;
+  if (isLink(S.q)) {
+    if (!it.links.includes(S.q)) return false;
+  } else if (S.q && !ftsHit(it) && (S.history || !haystack(it).includes(S.q.toLowerCase()))) return false;
   for (const k of ["projects", "agents", "types", "copies"]) if (ignore !== k && S[k].length && !S[k].includes(facetVal[k](it))) return false;
   if (S.issuesOnly && !it.issues.length) return false;
   if (S.starredOnly && !it.star) return false;
@@ -617,7 +623,8 @@ function quick(it, cls = "sm", pos = "below") {
     + ib("link", t("copyLink"), `data-copy-link="${esc(it.dir)}"` + tp, cls)
     + (it.versions.length > 1 ? ib("compare", t("firstCurrent"), `data-quick-cmp="${esc(it.dir)}"` + tp, cls) : "");
 }
-function historyMatches(it) {
+function matchDetails(it) {
+  if (isLink(S.q)) return `<div class="link-match">${t("linkMatch")} · ${esc(S.q)}</div>`;
   if (!S.history || !ftsHit(it)) return "";
   const words = S.q.match(/[\p{L}\p{N}_]+/gu) || [];
   const pattern = words.length ? new RegExp("(" + words.join("|") + ")", "giu") : null;
@@ -641,7 +648,7 @@ function card(it) {
     ${thumb(it)}${stamp(it)}<div class="qa">${quick(it)}</div>
     <div class="bd"><h3>${esc(it.title)}</h3>
       <div class="meta"><span>${L.type[it.type]}</span>${MULTI_AGENT ? `<span>${esc(agentLabel(it.agent))}</span>` : ""}<span>${fmt(it.updated)}</span>${it.versions.length > 1 ? `<span class="mi">${ic("history", "sm")}${it.versions.length}</span>` : ""}${it.star ? `<span class="mi mk-chosen" data-tip="${t("starredOnly")}">${ic("star", "sm")}</span>` : ""}${it.collections.length ? `<span class="mi" data-tip="${esc(t("inCollections", it.collections.join(", ")))}">${ic("folder", "sm")}${it.collections.length}</span>` : ""}${hasChosen(it) ? `<span class="mi mk-chosen" data-tip="${t("markChosen")}">${ic("check", "sm")}</span>` : ""}${iss}${it.status === "exact" ? `<span class="copy s-exact">${t("restoredChip")}</span>` : ""}</div>
-      ${!S.history && ftsHit(it) && FTS.hits.get(it.dir) ? `<p class="snip">${snipHtml(FTS.hits.get(it.dir))}</p>` : ""}${historyMatches(it)}${vstrip(it)}</div></article>`;
+      ${!S.history && ftsHit(it) && FTS.hits.get(it.dir) ? `<p class="snip">${snipHtml(FTS.hits.get(it.dir))}</p>` : ""}${matchDetails(it)}${vstrip(it)}</div></article>`;
 }
 function row(it) {
   const sub = it.desc || (MULTI_AGENT ? agentLabel(it.agent) : "");
@@ -652,7 +659,7 @@ function row(it) {
     <span class="tag"><span class="sw ${it.type} t-${it.type}"></span>${L.type[it.type]}</span>
     <span class="n">${it.versions.length || "—"}</span>
     <span class="c-iss">${it.issues.length ? it.issues.slice(0, 2).map(n => "#" + n).join(", ") + (it.issues.length > 2 ? " +" + (it.issues.length - 2) : "") : "—"}</span>
-    <span class="n c-date">${fmt(it.updated)}</span><span class="acts">${quick(it, "sm ghost", "")}</span>${historyMatches(it)}</div>`;
+    <span class="n c-date">${fmt(it.updated)}</span><span class="acts">${quick(it, "sm ghost", "")}</span>${matchDetails(it)}</div>`;
 }
 const listHead = () => `<div class="lrow head"><span></span><span>${t("colTitle")}</span><span class="c-proj">${t("colProject")}</span><span class="tag">${t("colType")}</span><span class="n">${t("colVersions")}</span><span class="c-iss">${t("colIssues")}</span><span class="n c-date">${t("colChanged")}</span><span></span></div>`;
 function dropdown(key, label, options, cur, extraCls = "") {
@@ -706,7 +713,7 @@ function activeChips() {
 /* ---------- views ---------- */
 function renderItems() {
   const list = items.filter(it => pass(it)).sort(sorters[S.sort]);
-  const showLost = S.copies.includes("missing");
+  const showLost = isLink(S.q) || S.copies.includes("missing");
   const main = list.filter(it => showLost || it.status !== "missing"), lost = showLost ? [] : list.filter(it => it.status === "missing");
   const recent = filtersOn() || S.group !== "none" || S.view !== "grid" ? [] : items.filter(it => !it.service && it.status !== "missing" && it.local).sort(sorters.updated).slice(0, 4);
   const recentIds = new Set(recent.map(r => r.dir));
@@ -722,9 +729,9 @@ function renderItems() {
   const groupsHtml = groups.map(([n, arr]) => arr.length ? `<section class="group">${head(n, arr)}${body(arr)}</section>` : "").join("");
   const lostHtml = lost.length ? `<details class="lost"><summary>${ic("chev")}${t("lost", lost.length)}</summary><ul>${lost.map(it =>
     `<li class="t-${it.type}"><button type="button" data-open="${esc(it.dir)}">${esc(it.title)}</button><small>${L.type[it.type]}, ${fmt(it.updated)}${it.issues.length ? t("issuesList", it.issues.map(n => "#" + n).join(", ")) : ""}</small></li>`).join("")}</ul></details>` : "";
-  const pending = S.history && S.q && S.q !== FTS.q;
-  const offer = LIVE && S.q && !S.history ? `<button class="btn" data-history>${t("searchHistory")}</button>` : "";
-  const empty = pending ? `<div class="empty" role="status">${t("searching")}</div>` : !main.length && !lost.length ? `<div class="empty"><p style="margin:0">${t("nothing")}</p>${offer}${filtersOn() ? `<button class="btn" type="button" data-reset>${ic("x", "sm")}${t("resetFilters")}</button>` : ""}</div>` : "";
+  const pending = !isLink(S.q) && S.history && S.q && S.q !== FTS.q;
+  const offer = LIVE && !isLink(S.q) && S.q && !S.history ? `<button class="btn" data-history>${t("searchHistory")}</button>` : "";
+  const empty = pending ? `<div class="empty" role="status">${t("searching")}</div>` : !main.length && !lost.length ? `<div class="empty"><p style="margin:0">${t(isLink(S.q) ? "linkMissing" : "nothing")}</p>${offer}${filtersOn() ? `<button class="btn" type="button" data-reset>${ic("x", "sm")}${t("resetFilters")}</button>` : ""}</div>` : "";
   return renderFacets() + `<section aria-label="${t("itemsAria")}">
     <div class="tool">
       <button class="ib only-mobile" type="button" data-toggle-facets aria-label="${t("filters")}" aria-expanded="${S.facetsOpen}" aria-controls="facets" data-tip="${t("filters")}">${ic("filter")}${filtersOn() ? `<span class="dot" aria-hidden="true"></span>` : ""}</button>
@@ -734,7 +741,7 @@ function renderItems() {
       ${LIVE ? `<span class="seg"><button type="button" data-history aria-pressed="${S.history}">${t("allVersions")}</button></span>` : ""}
       <span class="grow"></span><span class="count">${pl(main.length + lost.length, "item")}</span>
     </div>${activeChips()}
-    ${S.history ? `<p class="history-note">${t("historyNote")}</p>` : ""}
+    ${S.history && !isLink(S.q) ? `<p class="history-note">${t("historyNote")}</p>` : ""}
     ${recent.length ? `<section class="recent"><div class="sec-h"><h2>${t("recent")}</h2><span>${t("recentNote")}</span></div><div class="grid size-m">${recent.map(card).join("")}</div></section>` : ""}
     ${groupsHtml}${lostHtml}${empty}</section>`;
 }
@@ -1037,7 +1044,7 @@ let SIG = D.sig, ftsTimer = null, searchId = 0;
 function runFts(now) {
   clearTimeout(ftsTimer);
   const q0 = S.q, history = S.history, id = ++searchId;
-  if (!LIVE || !q0 || (!history && q0.length < 2)) { FTS = {q: "", hits: new Map()}; return; }
+  if (!LIVE || !q0 || isLink(q0) || (!history && q0.length < 2)) { FTS = {q: "", hits: new Map()}; return; }
   ftsTimer = setTimeout(async () => {
     try {
       const params = new URLSearchParams({q: q0, limit: items.length});

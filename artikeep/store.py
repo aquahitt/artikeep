@@ -35,6 +35,12 @@ RESTORE_MARK = ".artikeep-restore.json"
 VIEWER_MARKS = CANVAS_MARKS + DOC_MARKS + REACT_MARKS
 
 
+def web_links(key, entry):
+    """Exact web links only. File paths and internal keys stay out of URL lookup."""
+    values = [entry.get("url"), key, entry.get("origin"), *entry.get("former_urls", [])]
+    return list(dict.fromkeys(v for v in values if isinstance(v, str) and v.lower().startswith(("https://", "http://"))))
+
+
 class Lock:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
