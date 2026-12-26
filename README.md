@@ -123,6 +123,11 @@ Files git already tracks are skipped: they are safe where they are.
 
 ## The gallery
 
+Paste an entire HTTP or HTTPS link into search to match a current, original or former
+URL exactly, including its query and fragment. Both galleries show all matching items within
+the active filters. Lookup stays local. Rebuild older static galleries to include link history.
+Keep the archive index private. Share individual files with `artikeep export`.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/aquahitt/artikeep/main/docs/media/gallery-dark.png">
   <img alt="The gallery: items from Claude Code, Codex, Claude Desktop, ChatGPT and claude.ai with filters by project, source and type" src="https://raw.githubusercontent.com/aquahitt/artikeep/main/docs/media/gallery-light.png">
@@ -238,6 +243,16 @@ artikeep rebuild                   # rebuild gallery and search index, commit an
 (`artikeep` here is the command `uv tool` or `pipx` installed, the one `install` linked into
 `~/.local/bin` for a clone, or `python3 <clone>/bin/artikeep`. With only the plugin, run
 any of them as `uvx artikeep …`.)
+
+### Check the last Codex capture
+
+Run `artikeep codex-summary` in the project or use `artikeep codex-summary --project /path/to/project`.
+The newest processed transcript for that project gives one outcome per observed path. Replaying
+a session keeps its successful saves. Skips and failures include reasons and recovery steps.
+No candidates means the adapter saw no paths. Files absent from all events can still be missing.
+Check the source before adding a file manually, e.g. `artikeep add --project /path/to/project /tmp/report.md`.
+This creates a manual archive item. The local `.cache/codex-summary/` directory contains session
+identifiers, transcript timestamps, paths and outcomes only. It is excluded from archive git sync.
 
 ### Find an earlier draft
 

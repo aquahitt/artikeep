@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from artikeep.search import version_text
-from artikeep.store import Store, agent_of
+from artikeep.store import Store, agent_of, web_links
 
 TYPE_CANVAS, TYPE_DOC, TYPE_PAGE, TYPE_FILE = "canvas", "doc", "page", "file"
 TEMPLATE = Path(__file__).with_name("gallery.template.html")
@@ -156,7 +156,7 @@ def gallery_data(store: Store, m: dict) -> dict:
         main = main_file(d, e)
         items.append({
             "key": key, "title": e.get("title") or e["dir"], "dir": e["dir"], "url": e.get("url") or "",
-            "origin": origin_of(e, key), "agent": agent_of(e), "main": main,
+            "links": web_links(key, e), "origin": origin_of(e, key), "agent": agent_of(e), "main": main,
             "project": project_label(e.get("project")), "projectPath": e.get("project") or "", "star": bool(e.get("star")),
             "collections": collections.of_item(colls, e["dir"]), "repo": project_repo(e.get("project")), "type": typ,
             "status": item_status(e), "created": (e.get("created") or "")[:10],
