@@ -385,6 +385,7 @@ kbd.k{font:12px "Golos Text";border:1px solid var(--line);border-bottom-width:2p
   <div class="hacts">
     <button class="ib" id="uploadbtn" type="button" data-i18n-a="aria-label:addFiles,data-tip:addFiles" data-tip-pos="below" hidden><svg class="ic"><use href="#i-upload"/></svg></button>
     <input type="file" id="uploadinput" multiple hidden>
+    <button class="ib" id="trashbtn" type="button" data-i18n-a="aria-label:trash,data-tip:trash" hidden><svg class="ic"><use href="#i-trash"/></svg></button>
     <button class="ib" id="statusbtn" type="button" data-i18n-a="aria-label:status,data-tip:status" data-tip-pos="below" hidden><svg class="ic"><use href="#i-pulse"/></svg></button>
     <button class="ib" id="theme" type="button" data-tip-pos="below"></button>
     <button class="ib" id="helpbtn" type="button" data-i18n-a="aria-label:keys,data-tip:keysTip" data-tip-pos="below"><svg class="ic"><use href="#i-help"/></svg></button>
@@ -459,8 +460,32 @@ const I18N = {
     liveNow: "обновляется само", addFiles: "Добавить файлы или экспорт чатов", status: "Состояние архива", rename: "Переименовать",
     reveal: "Показать в Finder", del: "Удалить из архива", restoreV: "Сделать v%s текущей", cancel: "Отмена", save: "Сохранить",
     export: "Экспорт файлом", exportTitle: "Экспорт одним файлом", exportBtn: "Скачать", exportFormat: "Формат", exportVersion: "Версия", exportHtml: "Страница (один HTML-файл)", exportZip: "Архив (zip)", exported: "Скачано: %s", exportedNote: "Скачано: %s (%s)",
-    fTitle: "Название", fDesc: "Описание", fProjectPath: "Папка проекта (пусто: без проекта)", editTitle: "Название, описание и проект", delTitle: "Удалить из архива?",
-    delText: "«%s» исчезнет из галереи и подборок. Текущие файлы и все версии будут удалены из архива. Без Git или без коммита копии для восстановления может не быть. В Git могли сохраниться только изменения, вошедшие в коммиты. Повторная обработка доступного источника может создать элемент заново.", delBtn: "Удалить",
+    fTitle: "Название", fDesc: "Описание", fProjectPath: "Папка проекта (пусто: без проекта)", editTitle: "Название, описание и проект", delTitle: "Переместить в корзину?",
+    delText: "«%s» исчезнет из галереи и подборок. Текущие файлы и все версии останутся в местной корзине до окончательного удаления. Удаление из архива синхронизируется через Git, корзина — только на этом устройстве.", delBtn: "В корзину",
+    summaryTitle: "Последняя сессия Codex", pickProject: "Выберите один проект", summary_none: "Нет сводки. Проверьте подключение Codex.",
+    summary_broken: "Сводка недоступна. Проверьте artikeep doctor.", summary_empty: "Пути не обнаружены. Сохранение не подтверждено.",
+    summary_unavailable: "Транскрипт недоступен. Сохранение не подтверждено. Проверьте artikeep doctor.",
+    summary_saved: "В этой сессии подтверждено сохранение.", summary_observed: "Новых сохранений не подтверждено.",
+    summaryLimit: "Только события, замеченные адаптером. Текущее наличие файлов не проверяется. Команды выполняйте вручную после проверки.",
+    summaryStale: "Устаревшая сводка. Проверьте время сессии.",
+    count_saved: "Сохранено", count_unchanged: "Без изменений", count_skipped: "Пропущено", count_failed: "Ошибок",
+    reason_deleted: "Копия удалена", reason_folder: "Исключённая папка", reason_extension: "Исключённое расширение",
+    reason_archive: "Внутри архива", reason_tracked: "Под контролем Git", reason_large: "Больше 20 МиБ",
+    reason_missing: "Файл отсутствует", reason_empty: "Пустой файл", reason_write: "Ошибка записи в архив", reason_read: "Ошибка чтения",
+    hint_resume: "Возобновить захват вручную", hint_add: "После проверки добавьте вручную", hint_review: "Проверьте исключения. Скопируйте нужный файл за пределы папки.",
+    hint_reduce: "Уменьшите размер до 50 МиБ.", hint_locate: "Найдите или восстановите исходный файл.",
+    sync_local: "Только локальная копия. Для синхронизации настройте origin.",
+    sync_dirty: "Есть изменения вне коммита. Дождитесь сохранения и проверьте снова.",
+    sync_outgoing: "Есть неотправленные коммиты. Проверьте git_push и при необходимости запустите artikeep rebuild.",
+    sync_held: "Отправка остановлена из-за возможных секретов. Проверьте artikeep secrets.",
+    sync_failed: "Ошибка синхронизации. Проверьте доступ и историю веток перед повтором.",
+    sync_unknown: "Удалённая копия не подтверждена. Проверьте доступ и состояние ветки.",
+    sync_stale: "Подтверждение старше суток. Проверьте удалённую ветку.",
+    sync_confirmed: "Копия на сервере подтверждена на указанное время.",
+    syncLast: "Последнее подтверждение", syncCheck: "Проверить удалённую ветку", syncNote: "Сверка только читает состояние ветки на сервере.",
+    trash: "Корзина", undo: "Отменить удаление", recover: "Восстановить", purge: "Удалить навсегда", bytes: "байт", trashEmpty: "Корзина пуста",
+    recovered: "Восстановлено", purged: "Удалено из корзины", trashConflict: "Конфликт источника, папки или состава подборки. Проверьте изменения и повторите попытку.",
+    purgeText: "Удалить «%s» и все версии с этого устройства без возможности отмены? Копии могут остаться в коммитах Git и резервных копиях.",
     zipMode: "Состав ZIP", shareZip: "Для передачи", contextZip: "С контекстом",
     zipDetail: "Для передачи — исходники без сгенерированных страниц просмотра и краткий README без запроса, пути источника, URL и ID сессии. С контекстом — README также содержит данные источника и сохранённый запрос, если они есть. В самих файлах могут остаться личные данные и метаданные.",
     noSnapshot: "Папка снимка отсутствует.",
@@ -474,7 +499,7 @@ const I18N = {
     restoreWrite: "Не удалось записать версию. Проверьте свободное место и права доступа.",
     restoreRollback: "Откат не завершён. Файлы для восстановления оставлены в .hooklog/restore-*. См. .hooklog/errors.log.",
     restoreTitle: "Сделать v%s текущей?", restoreText: "Текущая версия останется в истории, а восстановленная станет новой версией.", restoreBtn: "Сделать текущей",
-    saved: "Сохранено", deleted: "«%s» удалена из архива", restored: "v%s снова текущая", dropHere: "Отпустите, чтобы добавить в архив",
+    saved: "Сохранено", deleted: "«%s» в корзине", restored: "v%s снова текущая", dropHere: "Отпустите, чтобы добавить в архив",
     added: "Добавлено: %s", imported: "Импорт %s: %s документов, %s версий", failed: "Не получилось: %s", statusTitle: "Состояние архива",
     loading: "Проверяю…", unchanged: "Без изменений: эта версия уже текущая",
   },
@@ -530,8 +555,32 @@ const I18N = {
     liveNow: "live", addFiles: "Add files or chat exports", status: "Archive status", rename: "Rename",
     reveal: "Show in Finder", del: "Delete from the archive", restoreV: "Make v%s current", cancel: "Cancel", save: "Save",
     export: "Export as a file", exportTitle: "Export as one file", exportBtn: "Download", exportFormat: "Format", exportVersion: "Version", exportHtml: "Page (one HTML file)", exportZip: "Archive (zip)", exported: "Downloaded %s", exportedNote: "Downloaded %s (%s)",
-    fTitle: "Title", fDesc: "Description", fProjectPath: "Project folder (empty: no project)", editTitle: "Title, description and project", delTitle: "Delete from the archive?",
-    delText: "“%s” will disappear from the gallery and collections. The archive will lose the current files and all versions. Without Git or a commit, there may be no recoverable copy. Git history can only contain changes that were committed. Processing the source again may recreate the item if the source is still available.", delBtn: "Delete",
+    fTitle: "Title", fDesc: "Description", fProjectPath: "Project folder (empty: no project)", editTitle: "Title, description and project", delTitle: "Move to trash?",
+    delText: "“%s” will disappear from the gallery and collections. Current files and all versions stay in local trash until permanently removed. Git sync propagates deletion from the archive. Trash stays on this device.", delBtn: "Move to trash",
+    summaryTitle: "Latest Codex session", pickProject: "Select one project", summary_none: "No summary. Check your Codex setup.",
+    summary_broken: "Summary unavailable. Check artikeep doctor.", summary_empty: "No paths observed. No save confirmed.",
+    summary_unavailable: "Transcript unavailable. No save confirmed. Check artikeep doctor.",
+    summary_saved: "A save was confirmed in this session.", summary_observed: "No new save confirmed.",
+    summaryLimit: "Only events observed by the adapter. Current file presence is unverified. Review commands before running them manually.",
+    summaryStale: "Stale summary. Check the session time.",
+    count_saved: "Saved", count_unchanged: "Unchanged", count_skipped: "Skipped", count_failed: "Failed",
+    reason_deleted: "Deleted capture", reason_folder: "Excluded folder", reason_extension: "Excluded extension",
+    reason_archive: "Inside the archive", reason_tracked: "Tracked by Git", reason_large: "Over 20 MiB",
+    reason_missing: "Missing source", reason_empty: "Empty file", reason_write: "Archive write failed", reason_read: "Source read failed",
+    hint_resume: "Resume capture manually", hint_add: "Review before adding manually", hint_review: "Review exclusions and copy the intended file outside this folder.",
+    hint_reduce: "Reduce the file to 50 MiB or less.", hint_locate: "Locate or recreate the source file.",
+    sync_local: "Local only. Configure origin to sync.",
+    sync_dirty: "Uncommitted changes. Finish saving and check again.",
+    sync_outgoing: "Local commits await push. Check git_push and run artikeep rebuild when ready.",
+    sync_held: "Push held for possible secrets. Review artikeep secrets.",
+    sync_failed: "Sync failed. Check access and branch history before retrying.",
+    sync_unknown: "Remote copy unknown. Check access and branch history.",
+    sync_stale: "Confirmation older than 24 hours. Check the remote branch.",
+    sync_confirmed: "Remote copy confirmed at the time shown.",
+    syncLast: "Last confirmed", syncCheck: "Check remote branch", syncNote: "This only reads the remote branch tip.",
+    trash: "Trash", undo: "Undo", recover: "Restore", purge: "Delete permanently", bytes: "bytes", trashEmpty: "Trash is empty",
+    recovered: "Restored", purged: "Removed from trash", trashConflict: "Source, folder or collection conflict. Review changes before retrying.",
+    purgeText: "Permanently remove “%s” and all versions from this device? You cannot undo this. Git commits and other backups may retain copies.",
     zipMode: "ZIP contents", shareZip: "For sharing", contextZip: "With context",
     zipDetail: "For sharing includes source files without generated viewers and a short README without the request, original path, URL or session ID. With context adds the source and saved request to the README when available. Original files may contain personal data and metadata.",
     noSnapshot: "Snapshot folder is missing.",
@@ -545,7 +594,7 @@ const I18N = {
     restoreWrite: "Could not write the version. Check disk space and permissions.",
     restoreRollback: "Rollback failed. Recovery files remain in .hooklog/restore-*. See .hooklog/errors.log.",
     restoreTitle: "Make v%s current?", restoreText: "The current version stays in history; the restored one becomes a new version.", restoreBtn: "Make current",
-    saved: "Saved", deleted: "“%s” deleted from the archive", restored: "v%s is current again", dropHere: "Drop to add to the archive",
+    saved: "Saved", deleted: "“%s” moved to trash", restored: "v%s is current again", dropHere: "Drop to add to the archive",
     added: "Added: %s", imported: "Imported from %s: %s documents, %s versions", failed: "Did not work: %s", statusTitle: "Archive status",
     loading: "Checking…", unchanged: "Unchanged: that version is already current",
   },
@@ -599,7 +648,12 @@ function loadState() {
 }
 function saveUi() { try { localStorage.setItem("archive-ui", JSON.stringify({view: S.view, size: S.size, group: S.group, sort: S.sort})); } catch (e) {} }
 function setHash() { const p = new URLSearchParams(); if (S.open) p.set("a", S.open); if (S.q && !isLink(S.q)) p.set("q", S.q); history.replaceState(null, "", p.toString() ? "#" + p : location.pathname); }
-function toast(msg) { const el = document.getElementById("toast"); el.querySelector("span").textContent = msg; el.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { el.hidden = true; }, 1800); }
+function toast(msg, token) { const el = document.getElementById("toast"); el.querySelector("button")?.remove(); el.querySelector("span").textContent = msg; el.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { el.hidden = true; }, token ? 10000 : 1800);
+  if (token) {
+    const undo = document.createElement("button"); undo.className = "btn"; undo.id = "undo"; undo.textContent = t("undo");
+    undo.onclick = () => trashAction(token, "recover").catch(ex => toastErr(ex.message)); el.append(undo);
+  }
+}
 async function copy(text, msg) {
   try { await navigator.clipboard.writeText(text); }
   catch (e) { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
@@ -1088,10 +1142,60 @@ function liveAction(el) {
     post("star", {on: !!el.dataset.on}).then(() => refresh(true)).catch(ex => toastErr(t("failed", ex.message)));
   } else if (el.dataset.act === "delete") {
     dialog({title: t("delTitle"), body: `<p>${esc(t("delText", it.title))}</p>`, ok: t("delBtn"), danger: true,
-      submit: async () => { await post("delete"); S.open = null; await refresh(true); toast(t("deleted", it.title)); }});
+      submit: async () => { const r = await post("delete"); S.open = null; await refresh(true); toast(t("deleted", it.title), r.token); }});
   } else if (el.dataset.act === "reveal") {
     post("reveal").catch(ex => toastErr(t("failed", ex.message)));
   }
+}
+async function trashAction(token, action) {
+  await api("item/" + token + "/" + action, {method:"POST", body:JSON.stringify({confirm:action === "purge"})});
+  await refresh(true);
+  toast(t(action === "purge" ? "purged" : "recovered"));
+}
+function summaryPanel(dlg) {
+  const select = dlg.querySelector("#summary-project"), panel = dlg.querySelector("[data-summary]");
+  const paths = [...new Set(items.map(it => it.projectPath).filter(Boolean))].sort();
+  for (const path of paths) select.add(new Option(path, path));
+  let generation = 0;
+  select.onchange = async () => {
+    const project = select.value, id = ++generation;
+    panel.textContent = project ? t("loading") : "";
+    if (!project) return;
+    try {
+      const data = await api("codex-summary?" + new URLSearchParams({project}));
+      if (generation !== id || data.project !== project) return;
+      const lines = [project, t("summary_" + data.state)];
+      if (data.when) lines.push(data.when, data.session);
+      if (data.stale) lines.push(t("summaryStale"));
+      if (data.counts && data.state !== "unavailable") {
+        lines.push(Object.entries(data.counts).map(([k, n]) => t("count_" + k) + " " + n).join(" · "));
+        for (const p of data.problems) {
+          lines.push("", p.path, t("reason_" + p.reason), t("hint_" + p.action));
+          if (p.command) lines.push(p.command);
+        }
+      }
+      lines.push("", t("summaryLimit"));
+      panel.textContent = lines.join("\n");
+    } catch (ex) { if (id === generation) panel.textContent = t("summary_broken"); }
+  };
+}
+async function showTrash() {
+  const rows = (await api("trash")).items;
+  const body = rows.map(x => `<section><b>${esc(x.title)}</b><pre>${esc(x.project || "")}</pre>
+    <p>${esc(x.deleted)} · ${x.bytes.toLocaleString()} ${t("bytes")}</p>
+    <div class="row"><button class="btn" type="button" data-recover="${x.token}">${t("recover")}</button>
+    <button class="btn danger" type="button" data-purge="${x.token}">${t("purge")}</button></div></section>`).join("");
+  const dlg = dialog({title:t("trash"), body:body || `<p>${t("trashEmpty")}</p>`, cancel:false});
+  for (const btn of dlg.querySelectorAll("[data-recover]")) btn.onclick = async () => {
+    try { await trashAction(btn.dataset.recover, "recover"); dlg.close(); }
+    catch (ex) { const msg = dlg.querySelector(".msg"); msg.hidden = false; msg.textContent = ex.message; }
+  };
+  for (const btn of dlg.querySelectorAll("[data-purge]")) btn.onclick = () => {
+    const x = rows.find(r => r.token === btn.dataset.purge);
+    dlg.close();
+    dialog({title:t("purge"), body:`<p>${esc(t("purgeText",x.title))}</p>`, danger:true, ok:t("purge"),
+      submit:() => trashAction(x.token, "purge")});
+  };
 }
 async function refresh(force) {
   const dlgOpen = document.getElementById("dlg").open, menuOpen = document.querySelector(".dd-menu:not([hidden])");
@@ -1137,13 +1241,32 @@ async function upload(files) {
 }
 if (LIVE) {
   const ub = document.getElementById("uploadbtn"), ui = document.getElementById("uploadinput"), sb = document.getElementById("statusbtn"), drop = document.getElementById("drop");
+  const trashBtn = document.getElementById("trashbtn");
+  trashBtn.hidden = false; trashBtn.onclick = () => showTrash().catch(ex => toastErr(ex.message));
   ub.hidden = false; sb.hidden = false;
   ub.addEventListener("click", () => ui.click());
   ui.addEventListener("change", () => { if (ui.files.length) upload([...ui.files]); ui.value = ""; });
   sb.addEventListener("click", async () => {
-    const pre = dialog({title: t("statusTitle"), body: `<pre>${t("loading")}</pre>`, cancel: false}).querySelector("pre");
-    let text; try { text = (await api("doctor")).text; } catch (ex) { text = t("failed", ex.message); }
-    pre.textContent = text;  // harmless if the dialog was closed meanwhile: pre is just detached
+    const dlg = dialog({title:t("statusTitle"), cancel:false, body:`
+      <pre data-sync></pre><p>${t("syncNote")}</p>
+      <button class="btn" type="button" data-remote>${t("syncCheck")}</button>
+      <label class="f">${t("summaryTitle")}<select id="summary-project" style="max-width:100%;min-width:0"><option value="">${t("pickProject")}</option></select></label>
+      <pre data-summary aria-live="polite"></pre>
+      <details><summary>artikeep doctor</summary><pre data-doctor>${t("loading")}</pre></details>`});
+    summaryPanel(dlg);
+    const block = dlg.querySelector("[data-sync]"), btn = dlg.querySelector("[data-remote]");
+    const check = async remote => {
+      btn.disabled = true; block.textContent = t("loading");
+      try {
+        const r = await api(remote ? "sync?remote=1" : "sync");
+        block.textContent = t("sync_" + r.state) + (r.confirmed ? "\n" + t("syncLast") + " · " + r.at + "\n" + r.confirmed : "");
+        btn.disabled = r.state === "local";
+      } catch (ex) { block.textContent = t("sync_unknown"); btn.disabled = false; }
+    };
+    btn.onclick = () => check(true);
+    check(false);
+    const pre = dlg.querySelector("[data-doctor]");
+    try { pre.textContent = (await api("doctor")).text; } catch (ex) { pre.textContent = t("failed", ex.message); }
   });
   drop.textContent = t("dropHere");
   let depth = 0;

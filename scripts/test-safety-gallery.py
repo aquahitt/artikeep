@@ -30,15 +30,31 @@ def check(browser, fixture, lang, broken=False):
             "Версия неполна" if lang == "ru" else "incomplete or unreadable")
     else:
         page.locator('[data-act="delete"]').click()
-        phrases = (["текущие файлы", "все версии", "подборок", "может не быть", "коммит", "источника"]
+        phrases = (["текущие файлы", "все версии", "подборок", "корзине", "git"]
                    if lang == "ru" else
-                   ["current files", "all versions", "collections", "no recoverable copy", "commit", "source"])
+                   ["current files", "all versions", "collections", "local trash", "git"])
         warning = page.locator("#dlg").inner_text().lower()
         for phrase in phrases:
             assert phrase in warning, warning
     page.keyboard.press("Escape")
     expect(page.locator("#dlg")).not_to_be_visible()
     assert before == snapshot(fixture.home)
+    if not broken:
+        for action in ("undo", "recover"):
+            page.locator('[data-act="delete"]').click()
+            page.locator('#dlg [value="ok"]').click()
+            expect(page.locator("#undo")).to_be_visible()
+            if action == "undo":
+                page.locator("#undo").click()
+            else:
+                page.reload(wait_until="domcontentloaded")
+                page.locator("#trashbtn").click()
+                page.locator("[data-purge]").click()
+                expect(page.locator("#dlg")).to_contain_text("Git")
+                page.keyboard.press("Escape")
+                page.locator("#trashbtn").click()
+                page.locator("[data-recover]").click()
+            page.locator(".card [data-open]").first.click()
     page.close()
 
 
@@ -64,6 +80,23 @@ def run(browser, fixture):
     for lang in ("ru", "en"):
         check(browser, fixture, lang, broken=True)
     print("incomplete restore RU/EN OK")
+    from artikeep import trash
+    for lang in ("ru", "en"):
+        e, _ = fixture.store.save_item("purge", {"text.md": b"temporary"}, agent="import")
+        token = fixture.store.delete(e["dir"])
+        page = browser.new_page(locale=lang)
+        page.route("https://**/*", lambda r: r.abort())
+        page.goto(fixture.B, wait_until="domcontentloaded")
+        page.locator("#trashbtn").click()
+        expect(page.locator("#dlg")).to_contain_text("байт" if lang == "ru" else "bytes")
+        page.locator("[data-purge]").click()
+        expect(page.locator("#dlg")).to_contain_text("резервных" if lang == "ru" else "backups")
+        assert (fixture.store.trash / token).is_dir()
+        page.locator('#dlg [value="ok"]').click()
+        expect(page.locator("#dlg")).not_to_be_visible()
+        assert not trash.list_items(fixture.store) and not (fixture.store.trash / token).exists()
+        page.close()
+    print("permanent removal RU/EN OK")
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ Layout (see FORMAT.md):
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import datetime as dt
 import fcntl
 import json
@@ -28,7 +29,7 @@ from artikeep.util import now_iso, project_arg, slugify, title_of, write_bytes
 from artikeep.viewers import CANVAS_MARKS, DOC_MARKS, REACT_MARKS
 
 AGENTS = ("claude-code", "codex", "opencode", "claude-desktop", "chatgpt", "claude-ai", "import", "mcp")
-GITIGNORE = [".hooklog/", ".cache/", "*.tmp", ".DS_Store"]
+GITIGNORE = ["/.trash/", ".hooklog/", ".cache/", "*.tmp", ".DS_Store"]
 VERSION_SKIP_DIRS = {"versions", "_vendor", "server", ".cache"}
 VERSION_SKIP_FILES = {"index.offline.html", "docs-ops.jsonl", "_thumb.jpg"}
 RESTORE_MARK = ".artikeep-restore.json"
@@ -64,6 +65,11 @@ def _validate_manifest(m):
             values = entry.get(field, [])
             if not isinstance(values, list) or not all(isinstance(x, kind) for x in values):
                 raise ManifestError("invalid " + field)
+        events = entry.get("capture_events", [])
+        if not isinstance(events, list) or not all(
+                isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, str) and len(x) == 64
+                and all(c in "0123456789abcdef" for c in x) for x in pair) for pair in events):
+            raise ManifestError("invalid capture events")
         versions = entry.get("versions", [])
         if not isinstance(versions, list):
             raise ManifestError("invalid version list")
@@ -117,6 +123,7 @@ class Store:
         self.log = self.root / ".hooklog"
         self.cache = self.root / ".cache"
         self.items = self.root / "items"
+        self.trash = self.root / ".trash"
         self.settings = config.settings(self.root)
 
     # ------------------------------------------------------------ housekeeping
@@ -125,6 +132,9 @@ class Store:
         self.load()
         self.root.mkdir(parents=True, exist_ok=True)
         self.log.mkdir(parents=True, exist_ok=True)
+        if (self.trash / "pending.json").exists():
+            with self.lock("manifest"):
+                pass
         gi = self.root / ".gitignore"
         have = gi.read_text(encoding="utf-8").splitlines() if gi.exists() else []
         missing = [x for x in GITIGNORE if x not in have]
@@ -132,8 +142,14 @@ class Store:
             gi.write_text("\n".join(have + missing) + "\n", encoding="utf-8")
         return self
 
-    def lock(self, name: str) -> Lock:
-        return Lock(self.log / (name + ".lock"))
+    @contextmanager
+    def lock(self, name: str):
+        with Lock(self.log / (name + ".lock")):
+            if name == "manifest" and (self.trash / "pending.json").exists():
+                from artikeep.trash import recover
+                with self.lock("collections"):
+                    recover(self)
+            yield
 
     def error(self, where: str) -> None:
         try:
@@ -285,7 +301,7 @@ class Store:
                   project: str | None = None, origin: str | None = None, url: str | None = None,
                   when: str | None = None, label: str | None = None, description: str | None = None,
                   session: str | None = None, replace: bool = True, extra: dict | None = None,
-                  request: str | None = None):
+                  request: str | None = None, capture=None):
         """Store files {relative path: bytes} as the newest state of item `key`.
 
         Used by every source except the Claude Code Artifact hook, which keeps its own
@@ -294,9 +310,22 @@ class Store:
         when = when or now_iso()
         with self.lock("manifest"):
             m = self.load()
+            if capture is not None:
+                from artikeep.replay import capture_key
+                key, pair = capture_key(self, m["items"], key, project, origin, *capture)
+                if key is None:
+                    return None, None
+                previous = m["items"].get(key)
+                if previous and previous.get("sha256") == capture[1]:
+                    if list(pair) not in previous.setdefault("capture_events", []):
+                        previous["capture_events"].append(list(pair))
+                        self.save(m)
+                    return previous, None
             if not title and main and main in files:
                 title = title_of(main, files[main])
             entry = self.entry_for(m, key, title, when)
+            if capture is not None and list(pair) not in entry.setdefault("capture_events", []):
+                entry["capture_events"].append(list(pair))
             item = self.item_dir(entry)
             if replace and item.exists():
                 for f in item.iterdir():
@@ -506,16 +535,9 @@ class Store:
         return out
 
     def delete(self, folder: str) -> str:
-        """Remove the current files, versions and collection memberships."""
-        with self.lock("manifest"):
-            m = self.load()
-            key, e = self.find(m, folder)
-            shutil.rmtree(self.item_dir(e), ignore_errors=True)
-            del m["items"][key]
-            self.save(m)
-        from artikeep import collections
-        collections.forget_item(self, folder)
-        return key
+        """Move an item to local trash and return its independent recovery token."""
+        from artikeep import trash
+        return trash.delete(self, folder)
 
     # ------------------------------------------------------------ background work
 

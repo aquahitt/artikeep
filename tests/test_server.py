@@ -180,6 +180,50 @@ class ServerTest(TempArchive):
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body)["status"], "verified")
 
+    def test_summary_api(self):
+        import subprocess
+        import sys
+        import time
+        import urllib.parse
+        from artikeep import export, gallery
+        from artikeep.adapters import codex_summary as summary
+        from tests.helpers import ENTRY
+
+        a, b = [str(self.work / d / "project") for d in ("a", "b")]
+        for project in (a, b):
+            Path(project).mkdir(parents=True)
+            e, _ = self.store.save_item(project, {"plan.md": b"plan"}, project=project, agent="codex")
+        url = self.B + "/api/codex-summary"
+        def get(*projects):
+            return self.req(url + "?" + urllib.parse.urlencode({"project": projects}, doseq=True), headers=self.H)
+        self.assertEqual(self.req(url)[0], 403)
+        for args in ((), ("",), (a, b), (str(self.work),)):
+            self.assertEqual(get(*args)[0], 400)
+        self.assertEqual(json.loads(get(a)[1])["state"], "none")
+        summary.record(self.store, b, "PRIVATE_SESSION", time.time_ns(), {"PRIVATE_PATH": "saved"})
+        for n, (files, state) in enumerate(((None, "unavailable"), ({}, "empty"),
+                                          ({"ok": "saved", "old": "unchanged", "a": "skipped: empty file",
+                                            "b": "failed: archive write failed"}, "saved"))):
+            summary.record(self.store, a, "sid", (n + 1) * 1000000000, files)
+            with mock.patch("artikeep.notify.notify") as notify:
+                code, body = get(a)
+                notify.assert_not_called()
+            self.assertEqual(code, 200)
+            self.assertNotIn(b"PRIVATE", body)
+            report = json.loads(body)
+            self.assertEqual(report["state"], state)
+            self.assertTrue(report["stale"])
+        self.assertEqual(report["counts"], dict(saved=1, unchanged=1, skipped=1, failed=1))
+        out = subprocess.check_output([sys.executable, str(ENTRY), "codex-summary", "--project", a], text=True)
+        self.assertIn("saved 1, unchanged 1, skipped 1, failed 1", out)
+        gallery.build(self.store, self.store.load())
+        self.assertNotIn(b"PRIVATE_SESSION", (self.home / "index.html").read_bytes())
+        self.assertNotIn(b"PRIVATE_SESSION", export.build(self.store, e["dir"], "zip")[1])
+        for bad in ("{", "[]", '{"stamp":1,"session":"x","files":{"a":"bad"}}',
+                    summary._path(self.store, b).read_text()):
+            summary._path(self.store, a).write_text(bad)
+            self.assertEqual(json.loads(get(a)[1])["state"], "broken")
+
     def test_numbered_zip(self):
         import io
         import zipfile

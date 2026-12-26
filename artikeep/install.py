@@ -427,7 +427,7 @@ def run(store: Store, a) -> int:
     return 0
 
 
-def doctor(store: Store, quick: bool = False) -> int:
+def doctor(store: Store, quick: bool = False, check_remote: bool = False) -> int:
     """quick: read the agents' config files instead of asking their CLIs (seconds each)."""
     ok = True
 
@@ -438,11 +438,8 @@ def doctor(store: Store, quick: bool = False) -> int:
 
     line(sys.version_info >= (3, 9), "python %s at %s" % (sys.version.split()[0], sys.executable))
     line(store.root.exists(), "archive %s" % store.root)
-    if (store.root / ".git").exists():
-        remote = subprocess.run(["git", "-C", str(store.root), "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip()
-        print("info  git remote: %s" % (remote or "none (local only)"))
-    else:
-        print("info  archive is not a git repository: no history, no sync (artikeep init makes one)")
+    from artikeep import sync_status
+    print("info  sync: " + sync_status.describe(sync_status.inspect(store, check_remote)))
     try:
         m = store.load()
     except ManifestError as exc:
@@ -515,10 +512,9 @@ def doctor(store: Store, quick: bool = False) -> int:
     from artikeep import secretscan
     held = secretscan.load_findings(store)
     if held:
-        line(False, "%d possible secret(s) hold back the push: %s (artikeep secrets)" % (
-            len(held), ", ".join(secretscan.describe(f) for f in held[:3])))
+        line(False, "%d possible secret(s) found. Review artikeep secrets." % len(held))
     errs = store.log / "errors.log"
     if errs.exists():
-        recent = [ln for ln in errs.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.startswith("--- ")][-3:]
-        print("info  last errors:\n      " + "\n      ".join(recent) if recent else "info  no errors logged")
+        if errs.stat().st_size:
+            print("info  archive diagnostics available in .hooklog/errors.log")
     return 0 if ok else 1

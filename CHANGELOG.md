@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.0 — 2026-12-26
+
+### Added
+
+- Undo deletion or restore an item later from local Trash, including versions,
+  marks and collections. Permanent removal requires separate confirmation (#65).
+- Inspect local sync status in the gallery or with `artikeep doctor`. Choose
+  **Check remote branch** or `--check-remote` for a read-only remote check (#67).
+- Select a project in the live gallery to see its latest Codex capture summary
+  and guidance for skipped or failed files (#68).
+
+### Fixed
+
+- Replaying a deleted Codex capture no longer recreates the same revision.
+  New edits and sessions remain eligible. Use `artikeep codex-resume PATH
+  --project DIR` to allow replay for that source (#66).
+
 ## 0.9.0 — 2026-12-26
 
 ### Added

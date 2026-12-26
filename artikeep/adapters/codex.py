@@ -160,19 +160,24 @@ def _capture(store, r, agent, project, items, src, ts, content, any_ext):
     for name in sorted(files):
         h.update(name.encode() + b"\0" + files[name])
     digest = h.hexdigest()
-    if (items.get(key) or {}).get("sha256") == digest:
+    if agent != "codex" and (items.get(key) or {}).get("sha256") == digest:
         return "unchanged"
     try:
-        _, vdir = store.save_item(
+        capture = None
+        if agent == "codex":
+            capture = (r.session or hashlib.sha256(str(r.path).encode()).hexdigest(), digest)
+        entry, vdir = store.save_item(
             key, files, agent=agent, title=title_of(p, data), main=rel, project=project,
             origin=src, when=ts or now_iso(), session=r.session, extra={"sha256": digest},
-            request=r.request_before(ts),
+            request=r.request_before(ts), capture=capture,
         )
     except Exception:
         if agent != "codex":
             raise
         store.error("codex write")
         return "failed: archive write failed"
+    if entry is None:
+        return "skipped: deleted capture"
     return "saved" if vdir else "unchanged"
 
 

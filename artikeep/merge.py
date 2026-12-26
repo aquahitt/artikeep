@@ -141,6 +141,9 @@ def run(store: Store, folders: list) -> dict:
         # 4. the entry
         merged = dict(target)
         merged["versions"] = versions
+        events = [pair for _, e in items for pair in e.get("capture_events", [])]
+        if events:
+            merged["capture_events"] = events
         merged["publishes"] = sorted([x for _, e in items for x in e.get("publishes", [])], key=lambda x: x.get("at") or "")
         merged.pop("diff_first_last", None)
         newest = max(items, key=lambda it: it[1].get("updated") or "")[1]
