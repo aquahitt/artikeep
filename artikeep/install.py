@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 from artikeep import config
-from artikeep.store import Store, agent_of
+from artikeep.store import ManifestError, Store, agent_of
 
 HOME = Path.home()
 CLAUDE_SETTINGS = HOME / ".claude" / "settings.json"
@@ -443,7 +443,11 @@ def doctor(store: Store, quick: bool = False) -> int:
         print("info  git remote: %s" % (remote or "none (local only)"))
     else:
         print("info  archive is not a git repository: no history, no sync (artikeep init makes one)")
-    m = store.load()
+    try:
+        m = store.load()
+    except ManifestError as exc:
+        line(False, str(exc))
+        return 1
     last = {}
     for e in m["items"].values():
         a = agent_of(e)

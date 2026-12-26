@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from artikeep import gallery, search
-from artikeep.store import Store
+from artikeep.store import RestoreIncomplete, RestoreRollback, Store
 from artikeep.util import now_iso, title_of
 
 MAX_UPLOAD = 200 * 1024 * 1024
@@ -242,11 +242,19 @@ def app_handler(app: App):
                     self.json(app.upload(name, raw))
                 else:
                     self.json({"error": "not found"}, 404)
+            except RestoreIncomplete as ex:
+                self.json({"code": "restoreIncomplete", "error": str(ex)}, 409)
+            except RestoreRollback as ex:
+                app.store.error("restore rollback")
+                self.json({"code": "restoreRollback", "error": str(ex)}, 500)
             except KeyError as ex:
                 self.json({"error": "no such item or version: %s" % ex}, 404)
             except Exception as ex:
                 app.store.error("serve POST %s" % url.path)
-                self.json({"error": str(ex)}, 500)
+                if parts[-1] == "restore" and isinstance(ex, OSError):
+                    self.json({"code": "restoreWrite", "error": "Could not write the restored version."}, 500)
+                else:
+                    self.json({"error": str(ex)}, 500)
 
         def do_OPTIONS(self):  # no CORS: preflights from other origins are refused
             self.send(403, b"")

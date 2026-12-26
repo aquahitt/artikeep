@@ -24,6 +24,7 @@ def load(store: Store) -> dict:
 
 
 def _save(store: Store, colls: dict) -> None:
+    store.load()  # never change membership with a damaged manifest
     path = store.root / FILE
     if not colls:
         path.unlink(missing_ok=True)

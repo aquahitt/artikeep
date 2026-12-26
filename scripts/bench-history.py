@@ -13,6 +13,7 @@ from artikeep.store import Store
 def benchmark(count):
     with tempfile.TemporaryDirectory() as tmp:
         store = Store(tmp)
+        store.save({"version": 1, "items": {}})
         items = {}
         for i in range(count // 10):
             key = str(i)
